@@ -33,7 +33,7 @@ function demoApi() {
         ...Object.fromEntries(DEMO_DOCTORS.map((x) => [x.id, { ...x, createdAt: now(), verifiedAt: now() }])),
       },
       doctorPrivate: { u_doc: { license: "DEMO-000", authority: "Tusaale", phone: "" } },
-      doctorDocs: {}, slots: {}, appts: {}, msgs: {}, clinical: {}, payouts: {}, questions: {}, articles: {}, tickets: {}, privacy: {}, audit: {},
+      doctorDocs: {}, slots: {}, appts: {}, msgs: {}, clinical: {}, payouts: {}, questions: {}, articles: {}, tickets: {}, privacy: {}, audit: {}, notifs: {},
       settings: { prices: { ...PRICES }, commission: COMMISSION },
     };
     try { localStorage.setItem(K, JSON.stringify(db)); } catch (e) {}
@@ -109,6 +109,10 @@ function demoApi() {
     async privacyRequest(kind) { const u = need(); db.privacy[rid()] = { uid: u, kind, at: now(), status: "open" }; save(); },
     async adminPrivacy() { return Object.values(db.privacy); },
     async audit() { return Object.values(db.audit).sort((a, b) => b.at - a.at); },
+    async notify(to, kind, apptId, key) { if (!to) return; db.notifs = db.notifs || {}; const id = key || "n" + rid(); if (db.notifs[id]) return; db.notifs[id] = { id, to, from: me, kind, apptId: apptId || "", at: now(), read: false }; save(); },
+    watchNotifs(f) { const h = () => f(Object.values(db.notifs || {}).filter((n) => n.to === me).sort((a, b) => b.at - a.at)); h(); return this.onChange(h); },
+    async markRead(ids) { (ids || []).forEach((i) => { if (db.notifs[i]) db.notifs[i].read = true; }); save(); },
+    async bootstrapInfo() { return { can: false }; }, async claimSuper() {},
     resetDemo() { localStorage.removeItem(K); localStorage.removeItem("asture_demo_me"); location.reload(); },
   };
 }
@@ -211,6 +215,13 @@ async function fbApi() {
     async privacyRequest(kind) { await F.addDoc(C("privacyRequests"), { uid: need(), kind, at: now(), status: "open" }); },
     async adminPrivacy() { return list(C("privacyRequests")); },
     async audit() { return (await list(C("auditLogs"))).sort((a, b) => b.at - a.at).slice(0, 200); },
+    // Ogeysiisyada gudaha app-ka (qoraal dhexdhexaad ah, xog caafimaad kuma jirto)
+    async notify(to, kind, apptId, key) { if (!to || !auth.currentUser) return; const data = { to, from: auth.currentUser.uid, kind, apptId: apptId || "", at: now(), read: false }; try { if (key) await F.setDoc(D("notifications", key), data); else await F.addDoc(C("notifications"), data); } catch (e) {} },
+    watchNotifs(f) { if (!auth.currentUser) return () => {}; return F.onSnapshot(F.query(C("notifications"), F.where("to", "==", auth.currentUser.uid)), (s) => f(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => b.at - a.at).slice(0, 60)), () => f([])); },
+    async markRead(ids) { for (const i of ids || []) { try { await F.updateDoc(D("notifications", i), { read: true }); } catch (e) {} } },
+    // Super Admin-ka ugu horreeya (hal mar): emailka waxaa lagu qoray settings/bootstrap console-ka
+    async bootstrapInfo() { try { const b = await get("settings", "bootstrap"); return { can: !!(b && !b.used && auth.currentUser && auth.currentUser.emailVerified && String(b.email || "").toLowerCase() === String(auth.currentUser.email || "").toLowerCase()) }; } catch (e) { return { can: false }; } },
+    async claimSuper() { const u = need(); const bt = F.writeBatch(db); bt.set(D("admins", u), { role: "super" }); bt.update(D("settings", "bootstrap"), { used: true }); await bt.commit(); adm = { role: "super" }; authSubs.forEach((f) => f(user())); },
   };
 }
 

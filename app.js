@@ -1,6 +1,6 @@
 // ASTURE · app-ka (router + bogagga). Qoraalka oo dhan wuxuu ka yimaadaa i18n.js
 import { t, tx, lang, setLang } from "./i18n.js";
-import { SPECS, SPEC, PRICES, TYPES, TYPE_IC, COUNTRIES, LANGS, PAY_METHODS, FAQ, DEMO_DOCTORS } from "./data.js";
+import { SPECS, SPEC, PRICES, TYPES, TYPE_IC, COUNTRIES, LANGS, PAY_METHODS, FAQ, DEMO_DOCTORS, ARTICLE_DRAFTS } from "./data.js";
 import { makeApi, DEMO, HOLD_MIN, PAY_SERVER } from "./api.js";
 
 let api = null, ME = null;
@@ -82,6 +82,24 @@ const errMsg = (e) => { const c = String((e && (e.code || e.message)) || e); con
 const shrink = (file, mx = 900, q = .82) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, mx / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", q)); }; im.onerror = rej; im.src = r.result; }; r.onerror = rej; r.readAsDataURL(file); });
 const readPdf = (file) => new Promise((res, rej) => { if (file.size > 650e3) return rej(new Error("too-big")); const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
 
+// ---------- Ogeysiisyada (gudaha app-ka) ----------
+// Qoraalka ogeysiisku waa dhexdhexaad: weligiis ma sheego dhibaatada caafimaad.
+let NOTIFS = [], unNotif = null, notifReady = false;
+const NTXT = { new_booking: ["Ballan cusub ayaa kuu timid", "You have a new booking"], cancelled: ["Ballan waa la joojiyay", "A booking was cancelled"], declined: ["Dhakhtarku wuu joojiyay ballantaada · lacagta waa laguu celinayaa", "Your doctor cancelled · you will be refunded"],
+  rescheduled: ["Waqtiga ballanta waa la beddelay", "A booking was rescheduled"], message: ["Fariin cusub", "New message"], followup: ["Dhakhtarku tilmaamo ayuu kuu qoray", "Your doctor added instructions"], completed: ["La-tashigu wuu dhammaaday", "Consultation completed"], doctor_status: ["Xaaladda codsigaaga waa la cusbooneysiiyay", "Your application status changed"] };
+const ntxt = (k) => (NTXT[k] || ["ASTURE", "ASTURE"])[lang() === "so" ? 0 : 1];
+const unread = () => NOTIFS.filter((n) => !n.read).length;
+function watchNotifs() {
+  if (unNotif) { unNotif(); unNotif = null; } NOTIFS = []; notifReady = false; if (!ME) return;
+  unNotif = api.watchNotifs((list) => {
+    const before = new Set(NOTIFS.map((n) => n.id)); const fresh = list.filter((n) => !n.read && !before.has(n.id));
+    NOTIFS = list;
+    if (notifReady && fresh.length) { try { if ("Notification" in window && Notification.permission === "granted" && document.hidden) new Notification("ASTURE", { body: ntxt(fresh[0].kind), icon: "icon-192.png", tag: "asture" }); } catch (e) {} toast("🔔 " + ntxt(fresh[0].kind)); }
+    notifReady = true; const b = $("bellc"); if (b) { b.textContent = unread() || ""; b.classList.toggle("hide", !unread()); }
+  });
+}
+const otherParty = (a) => (ME && a.doctorId === ME.uid ? a.patientUid : a.doctorId);
+
 // ---------- Web app: rakibid (install) + bar hoose ----------
 let instEvt = null; const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
@@ -105,6 +123,7 @@ function header(route) {
     <nav class="nav">${L.map(([h, k]) => `<a href="#/${h}" class="${h === "" ? (route === "" ? "on" : "") : on(h)}">${t(k)}</a>`).join("")}</nav>
     <div class="hact">
       <button class="lang" data-act="lang" aria-label="Language">${lang() === "so" ? "EN" : "SO"}</button>
+      ${ME ? `<a class="bell" href="#/account?t=notif" aria-label="Notifications">${I("bell", 20)}<b id="bellc" class="${unread() ? "" : "hide"}">${unread() || ""}</b></a>` : ""}
       ${ME ? `<a class="btn sec sm hide-m" href="#/account">${I("user", 16)} ${t("nav_dashboard")}</a>` : `<a class="btn sec sm hide-m" href="#/login">${t("nav_login")}</a>`}
       <a class="btn sm hide-m" href="#/doctors">${t("nav_book")}</a>
       <button class="burger" data-act="menu" aria-label="Menu">${I("menu")}</button>
@@ -253,6 +272,7 @@ async function vBook(id) {
         ${b.slot && d.hours && d.hours.tz !== UTZ ? `<div class="row"><small style="color:var(--mut)">${lang() === "so" ? "Waqtiga dhakhtarka" : "Doctor's time"}</small><small>${hm(b.slot, d.hours.tz)} (${esc(d.hours.tz)})</small></div>` : ""}
         <div class="row"><span>${lang() === "so" ? "Wadarta" : "Total"}</span><b class="price">${money(price)}</b></div></div>
       <label class="f">${lang() === "so" ? "Sababta (ikhtiyaari · dhakhtarka oo keliya ayaa arka)" : "Reason (optional · only your doctor sees it)"}<textarea class="in" id="bnote" maxlength="300" style="min-height:70px">${esc(b.note || "")}</textarea></label>
+      <label class="chk" style="margin-top:12px;font-size:13px"><input type="checkbox" id="bcons" ${b.cons ? "checked" : ""}><span>${lang() === "so" ? "Waan fahmay in la-tashigani online yahay, aanu ahayn gurmad degdeg ah, iyo in dhakhtarku ii soo jeedin karo baaritaan fool-ka-fool ah." : "I understand this is an online consultation, not emergency care, and the doctor may recommend an in-person examination."}</span></label>
       <button class="btn w" style="margin-top:12px" data-act="bconfirm" ${b.slot ? "" : "disabled"}>${I("lock", 18)} ${t("confirm_pay")}</button>
       <p style="font-size:12px;color:var(--mut);margin:10px 0 0">${t("hold_note")}</p></aside></div></div>`;
 }
@@ -260,6 +280,7 @@ async function vBook(id) {
 async function vPay(id) {
   if (!ME) return needLogin();
   const a = await api.getAppt(id); if (!a || a.patientUid !== ME.uid) return `<div class="wrap page">${empty("doc", t("no_results"))}</div>`;
+  if (a.paid || a.status === "confirmed") { api.notify(a.doctorId, "new_booking", a.id, "nb_" + a.id); }
   if (a.paid || a.status === "confirmed") return `<div class="wrap page" style="max-width:640px"><div class="card" style="text-align:center;padding:32px"><div class="ic" style="margin:0 auto;width:64px;height:64px;--c:#1f8f5f">${I("check", 34)}</div><h1 style="margin-top:14px">${t("booked_ok")}</h1>
     <p class="lead" style="margin:0 auto">${esc(a.doctorName)} · ${typeName(a.type)}<br><b>${when(a.start)}</b></p>${a.payRef ? `<p style="color:var(--mut);font-size:13px">${lang() === "so" ? "Tixraaca lacagta" : "Payment ref"}: ${esc(a.payRef)}</p>` : ""}
     <div style="display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap"><a class="btn" href="#/appt/${esc(a.id)}">${I("lock", 18)} ${lang() === "so" ? "Fur qolka la-tashiga" : "Open consultation room"}</a><a class="btn sec" href="#/account">${t("nav_dashboard")}</a></div></div></div>`;
@@ -358,8 +379,9 @@ async function vAppt(id) {
   if (a.status === "awaiting_payment" && isPat) { go("/pay/" + id); return ""; }
   const open = a.start - 10 * 6e4, close = a.start + (a.dur || 20) * 6e4 + 60 * 6e4, now = Date.now();
   const live = a.status === "confirmed" && now >= open && now <= close;
+  const VD = ((await api.settings().catch(() => ({}))).video || "meet.jit.si").replace(/[^a-z0-9.\-]/gi, "");
   const room = "ASTURE-" + id + "-" + (a.patientUid || "").slice(0, 6) + (a.doctorId || "").slice(-6);
-  const call = a.type !== "text" ? (S.inCall === id && live ? `<div class="call"><iframe allow="camera;microphone;fullscreen;display-capture" src="https://meet.jit.si/${encodeURIComponent(room)}#config.prejoinPageEnabled=false&config.startWithVideoMuted=${a.type === "audio"}&config.disableDeepLinking=true&userInfo.displayName=%22${encodeURIComponent(isDoc ? a.doctorName : (a.patientAlias || "Bukaan"))}%22"></iframe></div>`
+  const call = a.type !== "text" ? (S.inCall === id && live ? `<div class="call"><iframe allow="camera;microphone;fullscreen;display-capture" src="https://${VD}/${encodeURIComponent(room)}#config.prejoinPageEnabled=false&config.startWithVideoMuted=${a.type === "audio"}&config.disableDeepLinking=true&userInfo.displayName=%22${encodeURIComponent(isDoc ? a.doctorName : (a.patientAlias || "Bukaan"))}%22"></iframe></div>`
     : `<div class="call"><div style="padding:20px">${I(a.type === "audio" ? "phone" : "video", 42)}<h3 style="color:#fff">${typeName(a.type)} · ${when(a.start)}</h3>${live ? `<button class="btn" data-act="joincall" data-id="${esc(id)}">${t("join")}</button><p style="font-size:12.5px;opacity:.8;margin-top:10px">${lang() === "so" ? "Qolka waa gaar. Lama duubo." : "Private room. Not recorded."}</p>` : `<p>${a.status === "confirmed" ? t("consult_not_open") : badge(a.status)}</p>`}</div></div>`) : "";
   const cl = isDoc ? await api.getClinical(id).catch(() => ({ notes: "" })) : null;
   setTimeout(() => { if (unMsgs) unMsgs(); unMsgs = api.watchMsgs(id, (ms) => { const box = $("msgs"); if (!box) return; box.innerHTML = ms.length ? ms.map((m) => `<div class="msg ${m.uid === ME.uid ? "me" : "th"}">${esc(m.text)}<small>${hm(m.at)}</small></div>`).join("") : `<div class="empty" style="padding:20px">${I("chat", 30)}<div>${lang() === "so" ? "Fariimo weli ma jiraan." : "No messages yet."}</div></div>`; box.scrollTop = box.scrollHeight; }); }, 0);
@@ -383,11 +405,11 @@ async function vAccount(q) {
   if (!ME) return needLogin();
   const role = ME.isAdmin && q.get("as") !== "me" ? "admin" : ME.role === "doctor" ? "doctor" : "patient";
   const tab = q.get("t") || "overview";
-  const M = role === "admin" ? [["overview", "chart", t("overview")], ["verify", "shield", t("verification")], ["doctors", "user", t("doctors")], ["appts", "cal", t("appointments")], ["money", "money", t("payments")], ["payouts", "money", t("payouts")], ["questions", "q", t("nav_questions")], ["articles", "book", t("nav_learn")], ["support", "chat", lang() === "so" ? "Taageero" : "Support"], ["users", "user", lang() === "so" ? "Isticmaalayaasha" : "Users & roles"], ["privacy", "lock", lang() === "so" ? "Codsiyada qarsoodiga" : "Privacy requests"], ["logs", "doc", lang() === "so" ? "Diiwaanka amniga" : "Security logs"], ["settings", "gear", t("settings")]]
-    : role === "doctor" ? [["overview", "chart", t("overview")], ["appts", "cal", t("appointments")], ["hours", "clock", lang() === "so" ? "Waqtiyada" : "Availability"], ["profile", "user", t("profile")], ["earn", "money", t("earnings")], ["settings", "gear", t("settings")]]
-    : [["overview", "home", t("overview")], ["appts", "cal", t("appointments")], ["pays", "money", lang() === "so" ? "Lacag-bixinnada" : "Payment history"], ["profile", "user", t("profile")], ["privacy", "lock", lang() === "so" ? "Qarsoodiga" : "Privacy settings"]];
+  const M = role === "admin" ? [["overview", "chart", t("overview")], ["notif", "bell", lang() === "so" ? "Ogeysiisyada" : "Notifications"], ["verify", "shield", t("verification")], ["doctors", "user", t("doctors")], ["appts", "cal", t("appointments")], ["money", "money", t("payments")], ["payouts", "money", t("payouts")], ["questions", "q", t("nav_questions")], ["articles", "book", t("nav_learn")], ["support", "chat", lang() === "so" ? "Taageero" : "Support"], ["users", "user", lang() === "so" ? "Isticmaalayaasha" : "Users & roles"], ["privacy", "lock", lang() === "so" ? "Codsiyada qarsoodiga" : "Privacy requests"], ["logs", "doc", lang() === "so" ? "Diiwaanka amniga" : "Security logs"], ["settings", "gear", t("settings")]]
+    : role === "doctor" ? [["overview", "chart", t("overview")], ["notif", "bell", lang() === "so" ? "Ogeysiisyada" : "Notifications"], ["appts", "cal", t("appointments")], ["hours", "clock", lang() === "so" ? "Waqtiyada" : "Availability"], ["profile", "user", t("profile")], ["earn", "money", t("earnings")], ["settings", "gear", t("settings")]]
+    : [["overview", "home", t("overview")], ["notif", "bell", lang() === "so" ? "Ogeysiisyada" : "Notifications"], ["appts", "cal", t("appointments")], ["pays", "money", lang() === "so" ? "Lacag-bixinnada" : "Payment history"], ["profile", "user", t("profile")], ["privacy", "lock", lang() === "so" ? "Qarsoodiga" : "Privacy settings"]];
   let body = "";
-  try { body = role === "admin" ? await adminTab(tab) : role === "doctor" ? await doctorTab(tab) : await patientTab(tab); } catch (e) { console.error(e); body = `<div class="errbox">${errMsg(e)}</div>`; }
+  try { body = tab === "notif" ? notifTab() : role === "admin" ? await adminTab(tab) : role === "doctor" ? await doctorTab(tab) : await patientTab(tab); if (!ME.isAdmin && tab === "overview") { const bi = await api.bootstrapInfo(); if (bi.can) body = `<div class="okbox" style="margin-bottom:14px"><b>${lang() === "so" ? "Dejinta ugu horreysa" : "First-time setup"}</b><p style="margin:6px 0 10px">${lang() === "so" ? "Emailkaaga ayaa loo diyaariyay inuu noqdo Super Admin-ka ASTURE. Tani hal mar oo keliya ayay dhacaysaa." : "Your email is authorised to become the ASTURE Super Admin. This works only once."}</p><button class="btn sm" data-act="claimsuper">${lang() === "so" ? "Noqo Super Admin" : "Become Super Admin"}</button></div>` + body; } } catch (e) { console.error(e); body = `<div class="errbox">${errMsg(e)}</div>`; }
   return `<div class="wrap dash"><nav class="side"><div class="who"><b>${esc(ME.display || ME.name || "")}</b><small>${esc(role === "admin" ? "Admin · " + (ME.adminRole || "") : role === "doctor" ? (lang() === "so" ? "Dhakhtar" : "Doctor") : (lang() === "so" ? "Bukaan" : "Patient"))}</small></div>
     ${M.map(([k, ic, l]) => `<a href="#/account?t=${k}${q.get("as") ? "&as=" + q.get("as") : ""}" class="${tab === k ? "on" : ""}">${I(ic, 18)} ${esc(l)}</a>`).join("")}
     ${ME.isAdmin ? `<a href="#/account?${role === "admin" ? "as=me" : ""}">${I("user", 18)} ${role === "admin" ? (lang() === "so" ? "Akoonkayga shakhsiga" : "My personal account") : "Admin"}</a>` : ""}
@@ -396,10 +418,20 @@ async function vAccount(q) {
 }
 const apItem = (a, who) => { const o = parts(a.start, UTZ); return `<div class="card ap" style="margin-top:10px"><div class="dt"><small>${MO[lang()][+o.month - 1]}</small><b>${+o.day}</b><small>${hm(a.start)}</small></div><div class="bd"><b>${esc(who === "doc" ? (a.patientAlias || "Bukaan") : a.doctorName)}</b><small>${typeName(a.type)} · ${money(a.price)} ${a.paid ? "✓" : ""}</small></div>${badge(a.status)}<a class="btn sm ${a.status === "awaiting_payment" && who !== "doc" ? "" : "sec"}" href="#/${a.status === "awaiting_payment" && who !== "doc" ? "pay" : "appt"}/${esc(a.id)}">${a.status === "awaiting_payment" && who !== "doc" ? t("pay_now") : (lang() === "so" ? "Fur" : "Open")}</a></div>`; };
 
+function notifTab() {
+  const can = "Notification" in window, perm = can ? Notification.permission : "denied";
+  return `<div class="row"><h1>${lang() === "so" ? "Ogeysiisyada" : "Notifications"}</h1>${unread() ? `<button class="btn sm sec" data-act="readall">${lang() === "so" ? "Dhammaan akhriyay" : "Mark all read"}</button>` : ""}</div>
+    ${can && perm !== "granted" ? `<div class="note" style="margin-bottom:12px">${I("bell", 14)} ${lang() === "so" ? "Daar ogeysiisyada browser-ka si aad u ogaato inta app-ku furan yahay." : "Enable browser notifications while the app is open."} <button class="btn sm" data-act="notifperm">${lang() === "so" ? "Daar" : "Enable"}</button></div>` : ""}
+    <p style="color:var(--mut);font-size:13px">${I("lock", 12)} ${lang() === "so" ? "Ogeysiisyadu weligood ma sheegaan dhibaatadaada caafimaad." : "Notifications never mention your medical condition."}</p>
+    ${NOTIFS.length ? NOTIFS.map((n) => `<a class="card ap" style="margin-top:8px;${n.read ? "opacity:.65" : ""}" href="#/${n.apptId ? "appt/" + esc(n.apptId) : "account"}" data-act="nopen" data-id="${esc(n.id)}"><span class="ic" style="width:40px;height:40px">${I(n.kind === "message" ? "chat" : n.kind === "doctor_status" ? "shield" : "cal", 18)}</span><div class="bd"><b>${esc(ntxt(n.kind))}</b><small>${when(n.at)}</small></div>${n.read ? "" : `<span class="stt info">${lang() === "so" ? "Cusub" : "New"}</span>`}</a>`).join("") : empty("bell", lang() === "so" ? "Ogeysiis ma jiro." : "No notifications.")}`;
+}
+// Xusuusin: ballanta xigta 24 saacadood gudahood
+const reminder = (L, who) => { const n = Date.now(), x = L.filter((a) => a.status === "confirmed" && a.start > n - 15 * 6e4 && a.start - n < 864e5).sort((a, b) => a.start - b.start)[0]; return x ? `<div class="okbox" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">${I("clock", 20)}<div style="flex:1"><b>${lang() === "so" ? "Xusuusin: ballantaada xigta" : "Reminder: your next appointment"}</b><div>${esc(who === "doc" ? (x.patientAlias || "Bukaan") : x.doctorName)} · ${typeName(x.type)} · <b>${when(x.start)}</b></div></div><a class="btn sm" href="#/appt/${esc(x.id)}">${lang() === "so" ? "Fur qolka" : "Open room"}</a></div>` : ""; };
+
 async function patientTab(tab) {
   const L = await api.myAppts(), now = Date.now();
   const up = L.filter((a) => ["confirmed", "awaiting_payment", "rescheduled"].includes(a.status) && a.start + 36e5 > now).sort((a, b) => a.start - b.start), past = L.filter((a) => !up.includes(a));
-  if (tab === "overview") return `<h1>${lang() === "so" ? "Salaan" : "Hello"}, ${esc(ME.display || (ME.name || "").split(" ")[0])} 👋</h1>
+  if (tab === "overview") return `${reminder(L)}<h1>${lang() === "so" ? "Salaan" : "Hello"}, ${esc(ME.display || (ME.name || "").split(" ")[0])} 👋</h1>
     <div class="stats"><div class="stat"><small>${t("upcoming")}</small><b>${up.length}</b></div><div class="stat"><small>${lang() === "so" ? "Dhammaaday" : "Completed"}</small><b>${L.filter((a) => a.status === "completed").length}</b></div><div class="stat"><small>${lang() === "so" ? "Lacag sugaysa" : "Pending payments"}</small><b>${L.filter((a) => a.status === "awaiting_payment").length}</b></div><div class="stat"><small>${lang() === "so" ? "Ballamo dhan" : "All bookings"}</small><b>${L.length}</b></div></div>
     <div class="row" style="margin-top:22px"><h3 style="margin:0">${t("upcoming")}</h3><a class="btn sm" href="#/doctors">${t("nav_book")}</a></div>
     ${up.length ? up.map((a) => apItem(a)).join("") : empty("cal", lang() === "so" ? "Ballan soo socda ma jiro." : "No upcoming appointments.")}`;
@@ -429,7 +461,7 @@ async function doctorTab(tab) {
   const earned = paid.filter((a) => a.status === "completed").reduce((s, a) => s + a.price * (100 - (a.commission ?? 30)) / 100, 0);
   const pend = paid.filter((a) => a.status === "confirmed").reduce((s, a) => s + a.price * (100 - (a.commission ?? 30)) / 100, 0);
   const pos = await api.myPayouts(); const paidOut = pos.filter((p) => p.status !== "rejected").reduce((s, p) => s + Number(p.amount || 0), 0), avail = Math.max(0, Math.round((earned - paidOut) * 100) / 100);
-  if (tab === "overview") { const today = L.filter((a) => ymdOf(a.start) === ymdOf(now) && a.status === "confirmed"); return `${banner}<h1>${esc(d.name)}</h1>
+  if (tab === "overview") { const today = L.filter((a) => ymdOf(a.start) === ymdOf(now) && a.status === "confirmed"); return `${banner}${reminder(L, "doc")}<h1>${esc(d.name)}</h1>
     <div class="stats"><div class="stat"><small>${lang() === "so" ? "Maanta" : "Today"}</small><b>${today.length}</b></div><div class="stat"><small>${t("upcoming")}</small><b>${L.filter((a) => a.status === "confirmed" && a.start > now - 36e5).length}</b></div><div class="stat"><small>${lang() === "so" ? "Dakhli la heli karo" : "Available"}</small><b>${money(avail)}</b></div><div class="stat"><small>${lang() === "so" ? "Sugaya (ballamo xaqiijisan)" : "Pending"}</small><b>${money(pend)}</b></div></div>
     <h3 style="margin-top:22px">${lang() === "so" ? "Ballamaha maanta" : "Today's appointments"}</h3>${today.length ? today.map((a) => apItem(a, "doc")).join("") : empty("cal", lang() === "so" ? "Maanta ballan ma jirto." : "No appointments today.")}`; }
   if (tab === "appts") { const up = L.filter((a) => a.status === "confirmed" && a.start > now - 36e5), past = L.filter((a) => !up.includes(a)).reverse(); return `${banner}<h1>${t("appointments")}</h1><h3>${t("upcoming")}</h3>${up.length ? up.map((a) => apItem(a, "doc") + `<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button class="btn sm danger" data-act="dcancel" data-id="${esc(a.id)}">${lang() === "so" ? "Diid / jooji (lacagta waa la celinayaa)" : "Decline (patient refunded)"}</button></div>`).join("") : empty("cal", lang() === "so" ? "Ballan soo socda ma jiro." : "No upcoming appointments.")}<h3 style="margin-top:24px">${t("history")}</h3>${past.length ? past.map((a) => apItem(a, "doc")).join("") : empty("clock", "—")}`; }
@@ -501,15 +533,17 @@ async function adminTab(tab) {
       <div class="grid g3"><label class="f">${lang() === "so" ? "Qoraaga" : "Author"}<input class="in" name="author" required value="${esc(e.author || "")}"></label><label class="f">${lang() === "so" ? "Shahaadada qoraaga" : "Author credentials"}<input class="in" name="creds" value="${esc(e.creds || "")}"></label><label class="f">${lang() === "so" ? "Dhakhtarka dib u eegay" : "Medical reviewer"}<input class="in" name="reviewer" value="${esc(e.reviewer || "")}"></label></div>
       <label class="chk"><input type="checkbox" name="published" ${e.published ? "checked" : ""}><span>${lang() === "so" ? "Daabac (kaliya haddii dhakhtar dib u eegay)" : "Publish (only if medically reviewed)"}</span></label>
       <div style="display:flex;gap:8px"><button class="btn" type="submit">${t("save")}</button>${e.id ? `<button type="button" class="btn sec" data-act="artnew">${lang() === "so" ? "Mid cusub" : "New"}</button>` : ""}</div></form>
-    ${as.map((a) => `<div class="card row" style="margin-top:10px"><div><b>${esc(tx(a.title))}</b><div class="meta">${esc(specName(a.cat))} · ${esc(a.reviewer || "—")}</div></div><div style="display:flex;gap:8px;align-items:center">${a.published ? badge("verified") : badge("pending")}<button class="btn sm sec" data-act="artedit" data-id="${esc(a.id)}">${lang() === "so" ? "Beddel" : "Edit"}</button></div></div>`).join("")}`; }
+    <h3 style="margin-top:22px">${lang() === "so" ? "Qoraallo diyaar ah (draft · u baahan dib-u-eegis dhakhtar)" : "Ready drafts (need medical review)"}</h3>${ARTICLE_DRAFTS.map((d, i) => `<div class="card row" style="margin-top:8px"><div><b>${esc(tx(d.title))}</b><div class="meta">${esc(specName(d.cat))}</div></div><button class="btn sm sec" data-act="artdraft" data-i="${i}">${lang() === "so" ? "Ku shub editor-ka" : "Load into editor"}</button></div>`).join("")}
+    <h3 style="margin-top:22px">${lang() === "so" ? "Maqaallada" : "Articles"}</h3>${as.map((a) => `<div class="card row" style="margin-top:10px"><div><b>${esc(tx(a.title))}</b><div class="meta">${esc(specName(a.cat))} · ${esc(a.reviewer || "—")}</div></div><div style="display:flex;gap:8px;align-items:center">${a.published ? badge("verified") : badge("pending")}<button class="btn sm sec" data-act="artedit" data-id="${esc(a.id)}">${lang() === "so" ? "Beddel" : "Edit"}</button></div></div>`).join("")}`; }
   if (tab === "support") { const ts = await api.adminTickets(); return `<h1>${lang() === "so" ? "Taageero" : "Support tickets"}</h1><p class="note">${lang() === "so" ? "Shaqaalaha taageeradu ma arkaan xogta caafimaadka bukaannada." : "Support staff have no access to medical records."}</p>${ts.length ? ts.map((x) => `<div class="card" style="margin-top:10px"><div class="row"><b>${esc(x.name)} · ${esc(x.email)}</b><small>${dayLbl(x.at)}</small></div><p style="white-space:pre-wrap;margin:6px 0 0">${esc(x.msg)}</p></div>`).join("") : empty("chat", "—")}`; }
   if (tab === "users") { const us = await api.adminUsers(); return `<h1>${lang() === "so" ? "Isticmaalayaasha" : "Users & roles"}</h1><div class="card tbl"><table class="t"><tr><th>${t("full_name")}</th><th>${t("email")}</th><th>Role</th><th>Admin</th></tr>${us.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${esc(u.role)}</td><td>${esc(u.adminRole || "")}</td></tr>`).join("")}</table></div><p class="note" style="margin-top:12px">${lang() === "so" ? "Doorarka admin-ka (super, admin, verifier, finance, support, content) waxaa lagu daraa Firebase console-ka (admins/{uid}). Furaha sirta ah lama qoro meelna." : "Admin roles (super, admin, verifier, finance, support, content) are assigned in the Firebase console (admins/{uid}). No passwords are hardcoded."}</p>`; }
   if (tab === "privacy") { const ps = await api.adminPrivacy(); return `<h1>${lang() === "so" ? "Codsiyada qarsoodiga" : "Privacy requests"}</h1>${ps.length ? `<div class="card tbl"><table class="t"><tr><th>UID</th><th>${lang() === "so" ? "Nooca" : "Type"}</th><th>${lang() === "so" ? "Taariikh" : "Date"}</th><th></th></tr>${ps.map((p) => `<tr><td><small>${esc(p.uid)}</small></td><td>${esc(p.kind)}</td><td>${dayLbl(p.at)}</td><td>${badge(p.status === "open" ? "pending" : "completed")}</td></tr>`).join("")}</table></div>` : empty("lock", "—")}`; }
   if (tab === "logs") { const ls = await api.audit(); return `<h1>${lang() === "so" ? "Diiwaanka amniga" : "Security logs"}</h1>${ls.length ? `<div class="card tbl"><table class="t"><tr><th>${lang() === "so" ? "Waqtiga" : "Time"}</th><th>${lang() === "so" ? "Ficil" : "Action"}</th><th>Target</th></tr>${ls.map((l) => `<tr><td>${when(l.at)}</td><td>${esc(l.action)}</td><td><small>${esc(l.target)}</small></td></tr>`).join("")}</table></div>` : empty("doc", "—")}`; }
   if (tab === "settings") { if (role !== "super" && role !== "admin") return `<div class="errbox">${lang() === "so" ? "Super Admin oo keliya." : "Super Admin only."}</div>`; const st = await api.settings(); return `<h1>${t("settings")}</h1><form id="fset" class="card" style="display:flex;flex-direction:column;gap:12px;max-width:620px">
+    <label class="f">${lang() === "so" ? "Server-ka fiidiyowga (Jitsi)" : "Video server (Jitsi)"}<input class="in" name="video" value="${esc(st.video || "meet.jit.si")}" placeholder="meet.jit.si"><small style="color:var(--mut);font-weight:500">${lang() === "so" ? "Tusaale: meet.jit.si ama server Jitsi gaar ah" : "e.g. meet.jit.si or your own Jitsi server"}</small></label>
     <label class="f">${t("commission")} (%)<input class="in" name="commission" type="number" min="0" max="60" value="${esc(st.commission)}" required></label>
     <div><span class="f">${lang() === "so" ? "Qiimaha caadiga ah (USD)" : "Default prices (USD)"}</span><div class="grid g5" style="margin-top:6px">${TYPES.map((k) => `<label class="f">${typeName(k)}<input class="in" name="p_${k}" type="number" min="0" step="0.5" value="${esc((st.prices || PRICES)[k])}"></label>`).join("")}</div></div>
-    <div class="note">${lang() === "so" ? "Xiriirka adeegyada dibadda:" : "External integrations:"}<br>• ${lang() === "so" ? "Lacag-bixin" : "Payments"}: ${PAY_SERVER ? "✓ " + esc(PAY_SERVER) : "✗ setup required"}<br>• Database: ${DEMO ? "✗ DEMO (setup required)" : "✓ Firebase"}<br>• Video/Audio: ✓ Jitsi Meet<br>• Email: ${DEMO ? "✗" : "✓ Firebase Auth"}</div>
+    <div class="note">${lang() === "so" ? "Xiriirka adeegyada dibadda:" : "External integrations:"}<br>• ${lang() === "so" ? "Lacag-bixin" : "Payments"}: ${PAY_SERVER ? esc(PAY_SERVER) + " (" + (lang() === "so" ? "hubi in sirta la geliyay" : "check secrets are set") + ")" : "✗ setup required"}<br>• Database: ${DEMO ? "✗ DEMO (setup required)" : "✓ Firebase"}<br>• Video/Audio: ✓ Jitsi Meet<br>• Email: ${DEMO ? "✗" : "✓ Firebase Auth"}</div>
     <button class="btn" type="submit">${t("save")}</button></form>`; }
   return "";
 }
@@ -619,12 +653,12 @@ function bindForms() {
       { phone: v.phone.trim(), license: v.license.trim(), authority: v.authority.trim() }, S.join.files);
     S.join = null; S.joinEdit = false; toast(lang() === "so" ? "✓ Codsiga waa la gudbiyay" : "✓ Application submitted"); render();
   });
-  on("fmsg", async (f, v) => { const m = String(v.m || "").trim(); if (!m) return; await api.sendMsg(f.dataset.id, m); f.reset(); });
+  on("fmsg", async (f, v) => { const m = String(v.m || "").trim(); if (!m) return; await api.sendMsg(f.dataset.id, m); f.reset(); const ap = await api.getAppt(f.dataset.id); if (ap) api.notify(otherParty(ap), "message", ap.id, `msg_${ap.id}_${Math.floor(Date.now() / 36e5)}_${ME.uid.slice(0, 8)}`); });
   on("fme", async (f, v) => { await api.updateMe(v); setLang(v.lang); toast("✓"); render(); });
   on("fhours", async (f, v) => { const days = [...f.querySelectorAll("[name=days]:checked")].map((x) => Number(x.value)); if (!days.length || v.start >= v.end) return toast(lang() === "so" ? "Hubi maalmaha iyo saacadaha." : "Check days and hours."); await api.updateDoctor({ hours: { tz: v.tz, days, start: v.start, end: v.end, slot: Number(v.slot) } }); toast("✓"); });
   on("fdprof", async (f, v) => { const types = [...f.querySelectorAll("[name=types]:checked")].map((x) => x.value); if (!types.length) return toast(t("required")); const prices = {}; TYPES.forEach((k) => (prices[k] = Math.max(0, Number(v["price_" + k]) || 0))); await api.updateDoctor({ types, prices, bio: { so: String(v.bio || "").trim(), en: String(v.bio || "").trim() } }); toast("✓"); });
   on("fpayout", async (f, v) => { const a = Number(v.amount); if (!(a >= 1)) return; await api.requestPayout(a, v.method, v.number); toast("✓"); render(); });
-  on("fset", async (f, v) => { const prices = {}; TYPES.forEach((k) => (prices[k] = Math.max(0, Number(v["p_" + k]) || 0))); await api.saveSettings({ commission: Math.min(60, Math.max(0, Number(v.commission) || 0)), prices }); toast("✓"); });
+  on("fset", async (f, v) => { const prices = {}; TYPES.forEach((k) => (prices[k] = Math.max(0, Number(v["p_" + k]) || 0))); await api.saveSettings({ commission: Math.min(60, Math.max(0, Number(v.commission) || 0)), prices, video: String(v.video || "meet.jit.si").trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "") || "meet.jit.si" }); toast("✓"); });
   on("fart", async (f, v) => { await api.saveArticle({ ...(S.art && S.art.id ? { id: S.art.id, at: S.art.at } : {}), title: { so: v.tso, en: v.ten || v.tso }, body: { so: v.bso, en: v.ben || v.bso }, cat: v.cat, author: v.author, creds: v.creds, reviewer: v.reviewer, published: !!v.published && !!String(v.reviewer || "").trim() }); if (v.published && !String(v.reviewer || "").trim()) toast(lang() === "so" ? "Lama daabicin: dhakhtar dib-u-eegay waa qasab." : "Not published: a medical reviewer is required."); S.art = null; render(); });
   on("fcontact", async (f, v) => { await api.contact({ name: v.name, email: v.email, msg: v.msg }); f.reset(); toast(lang() === "so" ? "✓ Waa la diray. Waan kaaga jawaabi doonnaa." : "✓ Sent. We'll get back to you."); });
   on("fask", async (f, v) => { await api.ask({ alias: v.alias, spec: v.spec, text: v.text, publicOk: !!v.publicOk }); f.reset(); toast(lang() === "so" ? "✓ Su'aashaada waa la helay. Khabiir ayaa ka jawaabi doona." : "✓ Received. An expert will answer."); });
@@ -641,6 +675,11 @@ document.addEventListener("click", async (e) => {
       if (instEvt) { instEvt.prompt(); const r = await instEvt.userChoice.catch(() => ({})); instEvt = null; if (r && r.outcome === "accepted") toast("✓"); render(); }
       else if (isIOS()) { const so = lang() === "so"; const d = document.createElement("div"); d.className = "drawer on"; d.innerHTML = `<div class="bk"></div><div class="pn" style="left:0;right:0;top:auto;bottom:0;width:auto;border-radius:22px 22px 0 0;padding:22px"><h3 style="margin:0 0 10px">📲 ${so ? "Ku rakib iPhone-ka" : "Install on iPhone"}</h3><p style="margin:0">1. ${so ? "Riix" : "Tap"} <b>Share</b> (□↑) ${so ? "xagga hoose ee Safari" : "at the bottom of Safari"}</p><p>2. ${so ? "Dooro" : "Choose"} <b>Add to Home Screen</b></p><p>3. ${so ? "Riix" : "Tap"} <b>Add</b></p><button class="btn w">OK</button></div>`; d.onclick = (ev) => { if (ev.target.classList.contains("bk") || ev.target.tagName === "BUTTON") d.remove(); }; document.body.appendChild(d); }
     }
+    else if (act === "readall") { await api.markRead(NOTIFS.filter((n) => !n.read).map((n) => n.id)); render(); }
+    else if (act === "nopen") { api.markRead([a.dataset.id]); }
+    else if (act === "notifperm") { try { const r = await Notification.requestPermission(); toast(r === "granted" ? "✓" : "✗"); } catch (e) {} render(); }
+    else if (act === "claimsuper") { busy(a, true); try { await api.claimSuper(); toast("✓ Super Admin"); go("/account?t=overview"); render(); } catch (er) { busy(a, false); toast(errMsg(er)); } }
+    else if (act === "artdraft") { const d = ARTICLE_DRAFTS[Number(a.dataset.i)]; S.art = { ...d, published: false, author: "", reviewer: "" }; render(); scrollTo(0, 0); }
     else if (act === "menu") { S.menu = !S.menu; $("drawer").classList.toggle("on", S.menu); }
     else if (act === "lang") { setLang(lang() === "so" ? "en" : "so"); render(); }
     else if (act === "logout") { await api.logout(); S.menu = false; go("/"); toast(lang() === "so" ? "Waad ka baxday" : "Logged out"); }
@@ -650,9 +689,10 @@ document.addEventListener("click", async (e) => {
     else if (act === "reloaduser") { await api.reloadUser(); render(); }
     else if (act === "btype") { S.bk.type = a.dataset.v; rerender(); }
     else if (act === "bday") { S.bk.day = a.dataset.v; S.bk.slot = null; rerender(); }
-    else if (act === "bslot") { S.bk.slot = Number(a.dataset.v); S.bk.note = ($("bnote") || {}).value || S.bk.note; rerender(); }
+    else if (act === "bslot") { S.bk.slot = Number(a.dataset.v); S.bk.note = ($("bnote") || {}).value || S.bk.note; S.bk.cons = !!($("bcons") || {}).checked || S.bk.cons; rerender(); }
     else if (act === "bconfirm") {
-      S.bk.note = ($("bnote") || {}).value || "";
+      S.bk.note = ($("bnote") || {}).value || ""; S.bk.cons = !!($("bcons") || {}).checked;
+      if (!S.bk.cons) return toast(lang() === "so" ? "Fadlan calaamadee oggolaanshaha la-tashiga online-ka." : "Please accept the telemedicine consent.");
       if (!ME) { toast(lang() === "so" ? "Fadlan gal ama samee akoon" : "Please log in or sign up"); return go("/login?next=" + encodeURIComponent("book/" + S.bk.doc)); }
       if (ME.role === "doctor" && ME.uid === S.bk.doc) return toast("✗");
       if (!ME.verified && !DEMO) { await api.reloadUser(); if (!api.user().verified) { toast(t("verify_email")); return; } }
@@ -675,16 +715,16 @@ document.addEventListener("click", async (e) => {
       busy(a, false); box.innerHTML = `<div class="warn" style="margin-top:12px">${lang() === "so" ? "Weli lama xaqiijin. Haddii lacag lagaa jaray, ballantu si toos ah ayay u xaqiijisanaysaa." : "Not confirmed yet. If you were charged, the booking will confirm automatically."}</div>`;
     }
     else if (act === "joincall") { S.inCall = a.dataset.id; render(); }
-    else if (act === "csave") { busy(a, true); await api.setClinical(a.dataset.id, ($("cnotes") || {}).value || ""); await api.setFollowup(a.dataset.id, ($("cfollow") || {}).value || ""); busy(a, false); toast("✓"); }
-    else if (act === "apst") { await api.setApptStatus(a.dataset.id, a.dataset.v); toast("✓"); render(); }
-    else if (act === "pcancel") { const ap = await api.getAppt(a.dataset.id); const refund = ap.paid && ap.start - Date.now() > 12 * 36e5; if (!confirm(lang() === "so" ? `Ma hubtaa inaad joojinayso? ${refund ? "Lacagta waa laguu celinayaa." : ap.paid ? "Lacag celin ma jirto (wax ka yar 12 saacadood)." : ""}` : `Cancel this booking? ${refund ? "You will be refunded." : ap.paid ? "No refund (under 12 hours)." : ""}`)) return; await api.setApptStatus(a.dataset.id, "cancelled", { refundReq: refund, cancelledBy: "patient" }); toast("✓"); render(); }
-    else if (act === "dcancel") { if (!confirm(lang() === "so" ? "Ma diidaysaa ballantan? Bukaanka lacagta waa loo celinayaa." : "Decline this booking? The patient will be refunded.")) return; await api.setApptStatus(a.dataset.id, "cancelled", { refundReq: true, cancelledBy: "doctor" }); toast("✓"); render(); }
+    else if (act === "csave") { busy(a, true); await api.setClinical(a.dataset.id, ($("cnotes") || {}).value || ""); const fu = ($("cfollow") || {}).value || ""; await api.setFollowup(a.dataset.id, fu); const ap = await api.getAppt(a.dataset.id); if (ap && fu.trim()) api.notify(ap.patientUid, "followup", ap.id, "fu_" + ap.id + "_" + fu.length); busy(a, false); toast("✓"); }
+    else if (act === "apst") { await api.setApptStatus(a.dataset.id, a.dataset.v); const ap = await api.getAppt(a.dataset.id); if (ap && a.dataset.v === "completed") api.notify(ap.patientUid, "completed", ap.id, "cp_" + ap.id); toast("✓"); render(); }
+    else if (act === "pcancel") { const ap = await api.getAppt(a.dataset.id); const refund = ap.paid && ap.start - Date.now() > 12 * 36e5; if (!confirm(lang() === "so" ? `Ma hubtaa inaad joojinayso? ${refund ? "Lacagta waa laguu celinayaa." : ap.paid ? "Lacag celin ma jirto (wax ka yar 12 saacadood)." : ""}` : `Cancel this booking? ${refund ? "You will be refunded." : ap.paid ? "No refund (under 12 hours)." : ""}`)) return; await api.setApptStatus(a.dataset.id, "cancelled", { refundReq: refund, cancelledBy: "patient" }); if (ap.status === "confirmed") api.notify(ap.doctorId, "cancelled", ap.id, "cx_" + ap.id); toast("✓"); render(); }
+    else if (act === "dcancel") { if (!confirm(lang() === "so" ? "Ma diidaysaa ballantan? Bukaanka lacagta waa loo celinayaa." : "Decline this booking? The patient will be refunded.")) return; await api.setApptStatus(a.dataset.id, "cancelled", { refundReq: true, cancelledBy: "doctor" }); const ap = await api.getAppt(a.dataset.id); if (ap) api.notify(ap.patientUid, "declined", ap.id, "dc_" + ap.id); toast("✓"); render(); }
     else if (act === "presch") { const ap = await api.getAppt(a.dataset.id); S.bk = { doc: ap.doctorId, type: ap.type, resch: ap.id }; go("/book/" + ap.doctorId); }
     else if (act === "preq") { if (!confirm(a.dataset.v === "delete" ? (lang() === "so" ? "Ma hubtaa?" : "Are you sure?") : "OK?")) return; await api.privacyRequest(a.dataset.v); toast(lang() === "so" ? "✓ Codsigaaga waa la helay (30 maalmood gudahood)." : "✓ Request received (within 30 days)."); }
     else if (act === "joinedit") { e.preventDefault(); S.joinEdit = true; const my = await api.myDoctor().catch(() => null); S.join = { files: [], photo: (my && my.photo) || "" }; go("/join"); render(); }
     else if (act === "jdel") { S.join.files.splice(Number(a.dataset.i), 1); S.joinKeep = grabJoin(); render().then(restoreJoin); }
     else if (act === "dvopen") { S.dv = a.dataset.id; render(); }
-    else if (act === "dvst") { const st = a.dataset.v; if ((st === "rejected" || st === "suspended") && !confirm("OK?")) return; await api.setDoctorStatus(a.dataset.id, st, ($("dvnote") || {}).value || ""); S.dv = null; toast("✓"); render(); }
+    else if (act === "dvst") { const st = a.dataset.v; if ((st === "rejected" || st === "suspended") && !confirm("OK?")) return; await api.setDoctorStatus(a.dataset.id, st, ($("dvnote") || {}).value || ""); api.notify(a.dataset.id, "doctor_status", ""); S.dv = null; toast("✓"); render(); }
     else if (act === "docview") { e.preventDefault(); const docs = await api.doctorDocs(S.dv); const f = docs[Number(a.dataset.i)]; if (!f) return; const w = window.open("", "_blank"); if (!w) return toast("Pop-up?"); w.document.write(/^data:application\/pdf/.test(f.d) ? `<iframe src="${f.d}" style="border:0;width:100%;height:100vh"></iframe>` : `<img src="${f.d}" style="max-width:100%">`); }
     else if (act === "refund") { await api.setApptStatus(a.dataset.id, "refunded", { refunded: true }); toast("✓"); render(); }
     else if (act === "poset") { await api.setPayout(a.dataset.id, a.dataset.v); toast("✓"); render(); }
@@ -702,11 +742,11 @@ document.addEventListener("click", async (e) => {
   document.addEventListener("click", async (e) => {
     const a = e.target.closest('[data-act="bconfirm"]'); if (!a || !S.bk.resch) return;
     e.preventDefault(); e.stopImmediatePropagation(); if (!S.bk.slot) return; busy(a, true);
-    try { await api.reschedule(S.bk.resch, S.bk.slot); const id = S.bk.resch; S.bk = {}; toast(lang() === "so" ? "✓ Waqtiga waa la beddelay" : "✓ Rescheduled"); go("/appt/" + id); }
+    try { await api.reschedule(S.bk.resch, S.bk.slot); const id = S.bk.resch; S.bk = {}; const ap = await api.getAppt(id); if (ap) api.notify(ap.doctorId, "rescheduled", ap.id); toast(lang() === "so" ? "✓ Waqtiga waa la beddelay" : "✓ Rescheduled"); go("/appt/" + id); }
     catch (er) { busy(a, false); toast(errMsg(er)); }
   }, true);
   let first = true;
-  api.onAuth((u) => { ME = u; if (first) { first = false; } render().then(() => { $("boot").classList.add("off"); }); });
+  api.onAuth((u) => { const ch = (ME && ME.uid) !== (u && u.uid); ME = u; if (ch) watchNotifs(); if (first) { first = false; } render().then(() => { $("boot").classList.add("off"); }); });
   if (api.onChange) api.onChange(() => { if (/^#\/(account|appt|pay)/.test(location.hash)) rerender(); });
   addEventListener("hashchange", () => { S.menu = false; render().then(() => scrollTo(0, 0)); });
   setTimeout(() => $("boot").classList.add("off"), 4000);

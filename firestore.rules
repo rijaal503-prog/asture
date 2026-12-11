@@ -18,7 +18,13 @@ service cloud.firestore {
     // ---- Doorarka admin: waxaa lagu daraa console-ka oo keliya ----
     match /admins/{uid} {
       allow read: if signedIn() && (me() == uid || hasRole([]));
-      allow write: if false;
+      // Super Admin-ka ugu horreeya: hal mar oo keliya, emailka ku qoran settings/bootstrap (console)
+      allow create: if verifiedEmail() && me() == uid && onlyKeys(['role']) && request.resource.data.role == 'super'
+        && exists(/databases/$(database)/documents/settings/bootstrap)
+        && get(/databases/$(database)/documents/settings/bootstrap).data.used != true
+        && get(/databases/$(database)/documents/settings/bootstrap).data.email == request.auth.token.email.lower()
+        && getAfter(/databases/$(database)/documents/settings/bootstrap).data.used == true;
+      allow update, delete: if false;
     }
 
     // ---- Isticmaalayaasha ----
@@ -142,8 +148,23 @@ service cloud.firestore {
     }
 
     match /settings/{k} {
-      allow read: if true;
-      allow write: if hasRole([]);
+      allow read: if k != 'bootstrap' || (signedIn() && resource.data.email == request.auth.token.email.lower()) || hasRole([]);
+      allow write: if hasRole([]) && k != 'bootstrap';
+      allow update: if k == 'bootstrap' && signedIn() && changed().hasOnly(['used']) && request.resource.data.used == true
+        && getAfter(/databases/$(database)/documents/admins/$(me())).data.role == 'super';
+    }
+
+    // ---- Ogeysiisyada gudaha app-ka (qoraal dhexdhexaad, xog caafimaad kuma jirto) ----
+    match /notifications/{nid} {
+      allow read: if signedIn() && resource.data.to == me();
+      allow create: if signedIn() && onlyKeys(['to', 'from', 'kind', 'apptId', 'at', 'read'])
+        && request.resource.data.from == me() && request.resource.data.read == false && request.resource.data.to is string
+        && request.resource.data.kind in ['new_booking', 'cancelled', 'declined', 'rescheduled', 'message', 'followup', 'completed', 'doctor_status']
+        && (hasRole(['verifier']) || (request.resource.data.apptId is string && request.resource.data.apptId.size() > 0
+            && ((apptNow(request.resource.data.apptId).patientUid == me() && request.resource.data.to == apptNow(request.resource.data.apptId).doctorId)
+             || (apptNow(request.resource.data.apptId).doctorId == me() && request.resource.data.to == apptNow(request.resource.data.apptId).patientUid))));
+      allow update: if signedIn() && resource.data.to == me() && changed().hasOnly(['read']);
+      allow delete: if signedIn() && resource.data.to == me();
     }
 
     // ---- Su'aalaha qarsoodiga (waxbarasho) ----
