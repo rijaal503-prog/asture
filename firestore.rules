@@ -1,0 +1,176 @@
+rules_version = '2';
+// ASTURE · xeerarka amniga (Firestore)
+// Mabda'a: bukaanku wuxuu arkaa xogtiisa oo keliya; dhakhtarku bukaannadiisa oo keliya;
+// shaqaalaha taageerada (support) ma arkaan xogta caafimaadka; lacag-bixinta waxaa xaqiijiya server-ka oo keliya.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function verifiedEmail() { return signedIn() && request.auth.token.email_verified == true; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(me())); }
+    function role() { return get(/databases/$(database)/documents/admins/$(me())).data.role; }
+    function hasRole(rs) { return isAdmin() && (role() in rs || role() in ['super', 'admin']); }
+    function nowMs() { return request.time.toMillis(); }
+    function onlyKeys(ks) { return request.resource.data.keys().hasOnly(ks); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function str(v, n) { return v is string && v.size() <= n; }
+
+    // ---- Doorarka admin: waxaa lagu daraa console-ka oo keliya ----
+    match /admins/{uid} {
+      allow read: if signedIn() && (me() == uid || hasRole([]));
+      allow write: if false;
+    }
+
+    // ---- Isticmaalayaasha ----
+    match /users/{uid} {
+      allow read: if signedIn() && (me() == uid || hasRole(['support']));
+      allow create: if signedIn() && me() == uid
+        && onlyKeys(['role', 'name', 'display', 'email', 'country', 'lang', 'dob', 'consent', 'createdAt'])
+        && request.resource.data.role == 'patient'
+        && str(request.resource.data.name, 80) && str(request.resource.data.display, 30)
+        && request.resource.data.email == request.auth.token.email.lower();
+      allow update: if signedIn() && me() == uid
+        && changed().hasOnly(['name', 'display', 'country', 'lang', 'role'])
+        && (!('role' in changed()) || (request.resource.data.role == 'doctor' && exists(/databases/$(database)/documents/doctors/$(uid))));
+      allow delete: if hasRole([]);
+    }
+
+    // ---- Dhakhaatiirta (astaanta dadweynaha) ----
+    match /doctors/{uid} {
+      allow read: if resource.data.status == 'verified' || (signedIn() && me() == uid) || hasRole(['verifier', 'support', 'finance']);
+      allow create: if verifiedEmail() && me() == uid
+        && request.resource.data.status == 'pending' && request.resource.data.demo == false
+        && !('verifiedAt' in request.resource.data) && !('statusNote' in request.resource.data);
+      allow update: if (signedIn() && me() == uid
+          && !changed().hasAny(['verifiedAt', 'statusNote', 'demo'])
+          && (!('status' in changed()) || (resource.data.status == 'rejected' && request.resource.data.status == 'pending')))
+        || hasRole(['verifier']);
+      allow delete: if hasRole([]);
+    }
+    match /doctorPrivate/{uid} {
+      allow read: if (signedIn() && me() == uid) || hasRole(['verifier']);
+      allow write: if signedIn() && me() == uid;
+    }
+    match /doctorDocs/{uid}/files/{fid} {
+      allow read: if (signedIn() && me() == uid) || hasRole(['verifier']);
+      allow create: if signedIn() && me() == uid && onlyKeys(['kind', 'name', 'd', 'at'])
+        && request.resource.data.kind in ['license', 'degree', 'cert'] && str(request.resource.data.d, 950000);
+      allow update: if false;
+      allow delete: if (signedIn() && me() == uid) || hasRole(['verifier']);
+    }
+
+    // ---- Waqtiyada (slots): hal ballan oo keliya waqti kasta (ka hortagga laba-ballansasho) ----
+    function apptAfter(id) { return getAfter(/databases/$(database)/documents/appointments/$(id)).data; }
+    function apptNow(id) { return get(/databases/$(database)/documents/appointments/$(id)).data; }
+    function slotOk(sid) {
+      let d = request.resource.data;
+      return onlyKeys(['doctorId', 'start', 'hold', 'paid', 'exp', 'apptId'])
+        && sid == d.doctorId + '_' + string(d.start)
+        && apptAfter(d.apptId).patientUid == me() && apptAfter(d.apptId).doctorId == d.doctorId && apptAfter(d.apptId).start == d.start;
+    }
+    match /slots/{sid} {
+      allow read: if true; // kaliya waqtiga iyo xaaladda, xog bukaan kuma jirto
+      allow create: if verifiedEmail() && slotOk(sid)
+        && ((request.resource.data.hold == true && request.resource.data.paid == false && request.resource.data.exp <= nowMs() + 960000)
+            || (request.resource.data.paid == true && apptNow(request.resource.data.apptId).paid == true));
+      allow update: if verifiedEmail() && slotOk(sid) && resource.data.hold == true && resource.data.paid == false && resource.data.exp < nowMs()
+        && request.resource.data.hold == true && request.resource.data.paid == false && request.resource.data.exp <= nowMs() + 960000
+        || hasRole(['finance']);
+      allow delete: if signedIn() && (apptNow(resource.data.apptId).patientUid == me() || apptNow(resource.data.apptId).doctorId == me())
+        || hasRole(['finance']);
+    }
+
+    // ---- Ballamaha ----
+    function settingsCommission() {
+      return exists(/databases/$(database)/documents/settings/platform) ? get(/databases/$(database)/documents/settings/platform).data.commission : 30;
+    }
+    match /appointments/{id} {
+      allow read: if signedIn() && (resource.data.patientUid == me() || resource.data.doctorId == me()) || hasRole(['finance']);
+      allow create: if verifiedEmail()
+        && onlyKeys(['patientUid', 'patientAlias', 'doctorId', 'doctorName', 'type', 'start', 'dur', 'price', 'commission', 'status', 'paid', 'expiresAt', 'note', 'createdAt'])
+        && request.resource.data.patientUid == me()
+        && request.resource.data.status == 'awaiting_payment' && request.resource.data.paid == false
+        && request.resource.data.start > nowMs() && request.resource.data.expiresAt <= nowMs() + 960000
+        && get(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId)).data.status == 'verified'
+        && request.resource.data.type in get(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId)).data.types
+        && request.resource.data.price == get(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId)).data.prices[request.resource.data.type]
+        && request.resource.data.commission == settingsCommission()
+        && str(request.resource.data.note, 300) && str(request.resource.data.patientAlias, 80)
+        && getAfter(/databases/$(database)/documents/slots/$(request.resource.data.doctorId + '_' + string(request.resource.data.start))).data.apptId == id;
+      allow update: if signedIn() && (
+        // Bukaanka: jooji (lacag celin kaliya haddii 12 saacadood ka badan) ama beddel waqtiga (ballan la bixiyay)
+        (resource.data.patientUid == me() && (
+          (changed().hasOnly(['status', 'refundReq', 'cancelledBy']) && request.resource.data.status == 'cancelled'
+            && resource.data.status in ['awaiting_payment', 'confirmed'] && request.resource.data.cancelledBy == 'patient'
+            && request.resource.data.refundReq == (resource.data.paid == true && resource.data.start - nowMs() > 43200000))
+          || (changed().hasOnly(['start', 'rescheduled']) && resource.data.paid == true && resource.data.status == 'confirmed'
+            && getAfter(/databases/$(database)/documents/slots/$(resource.data.doctorId + '_' + string(request.resource.data.start))).data.apptId == id)
+        ))
+        // Dhakhtarka: dhammee, ma iman, diid (lacagta waa la celinayaa), tilmaamaha xiga
+        || (resource.data.doctorId == me() && (
+          (changed().hasOnly(['followup']) && str(request.resource.data.followup, 3000))
+          || (changed().hasOnly(['status']) && request.resource.data.status in ['completed', 'no_show'] && resource.data.status == 'confirmed')
+          || (changed().hasOnly(['status', 'refundReq', 'cancelledBy']) && request.resource.data.status == 'cancelled' && resource.data.status == 'confirmed'
+              && request.resource.data.refundReq == true && request.resource.data.cancelledBy == 'doctor')
+        ))
+      ) || hasRole(['finance']);
+      allow delete: if false;
+
+      match /messages/{mid} {
+        allow read: if signedIn() && (apptNow(id).patientUid == me() || apptNow(id).doctorId == me());
+        allow create: if signedIn() && onlyKeys(['uid', 'from', 'text', 'at']) && request.resource.data.uid == me()
+          && str(request.resource.data.text, 2000)
+          && apptNow(id).status in ['confirmed', 'completed']
+          && ((apptNow(id).patientUid == me() && request.resource.data.from == 'p') || (apptNow(id).doctorId == me() && request.resource.data.from == 'd'));
+        allow update, delete: if false;
+      }
+    }
+    // Qoraalka dhakhtarka: dhakhtarka daaweeya oo keliya (admin-kuna ma arko)
+    match /clinical/{id} {
+      allow read, write: if signedIn() && apptNow(id).doctorId == me();
+    }
+
+    // ---- Lacagta dhakhaatiirta ----
+    match /payouts/{pid} {
+      allow read: if signedIn() && resource.data.doctorId == me() || hasRole(['finance']);
+      allow create: if signedIn() && onlyKeys(['doctorId', 'amount', 'method', 'number', 'status', 'at'])
+        && request.resource.data.doctorId == me() && request.resource.data.status == 'requested'
+        && request.resource.data.amount is number && request.resource.data.amount >= 1
+        && get(/databases/$(database)/documents/doctors/$(me())).data.status == 'verified';
+      allow update: if hasRole(['finance']);
+      allow delete: if false;
+    }
+
+    match /settings/{k} {
+      allow read: if true;
+      allow write: if hasRole([]);
+    }
+
+    // ---- Su'aalaha qarsoodiga (waxbarasho) ----
+    match /questions/{qid} {
+      allow read: if resource.data.status == 'published' || hasRole(['content', 'support']);
+      allow create: if onlyKeys(['uid', 'alias', 'spec', 'text', 'publicOk', 'status', 'at'])
+        && request.resource.data.status == 'pending' && str(request.resource.data.text, 1500) && str(request.resource.data.alias, 30)
+        && (request.resource.data.uid == null || (signedIn() && request.resource.data.uid == me()));
+      allow update: if hasRole(['content']);
+      allow delete: if hasRole(['content']);
+    }
+    match /articles/{aid} {
+      allow read: if resource.data.published == true || hasRole(['content']);
+      allow write: if hasRole(['content']);
+    }
+    match /tickets/{tid} {
+      allow create: if onlyKeys(['name', 'email', 'msg', 'uid', 'at', 'status']) && str(request.resource.data.msg, 2000) && request.resource.data.status == 'open';
+      allow read, update: if hasRole(['support']);
+    }
+    match /privacyRequests/{rid} {
+      allow create: if signedIn() && request.resource.data.uid == me() && request.resource.data.status == 'open';
+      allow read, update: if hasRole([]);
+    }
+    match /auditLogs/{lid} {
+      allow create: if isAdmin() && request.resource.data.uid == me();
+      allow read: if hasRole([]);
+      allow update, delete: if false;
+    }
+  }
+}

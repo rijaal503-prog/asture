@@ -163,7 +163,8 @@ table.t{width:100%;border-collapse:collapse;font-size:14px}table.t th{text-align
 <body>
 <div id="boot"><div><img src="logo.svg" alt="">ASTURE</div></div>
 <div id="app"></div>
-<script>window.ASTURE_FB=null;window.ASTURE_PAY="";</script>
+<script src="config.js"></script>
+<script>window.ASTURE_PAY=window.ASTURE_PAY||"https://asture-pay.rijaal503.workers.dev";</script>
 <script type="module" src="app.js"></script>
 <script>if("serviceWorker"in navigator&&location.protocol==="https:")addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body>

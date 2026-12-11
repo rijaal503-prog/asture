@@ -2,7 +2,8 @@
 import { PRICES, COMMISSION } from "./data.js";
 
 // Firebase config: waa la buuxinayaa marka mashruuca la abuuro (furayaashan waa kuwo dadweyne, sirta ma aha)
-export const FB = window.ASTURE_FB || null;
+const WANT_DEMO = (() => { try { const q = new URLSearchParams(location.search); if (q.has("demo")) localStorage.setItem("asture_demo", q.get("demo") === "0" ? "0" : "1"); return localStorage.getItem("asture_demo") === "1"; } catch (e) { return false; } })();
+export const FB = WANT_DEMO ? null : (window.ASTURE_FB || window.ASTURE_FB_CFG || null);
 export const PAY_SERVER = window.ASTURE_PAY || ""; // Cloudflare Worker (asture-pay)
 export const DEMO = !FB;
 export const HOLD_MIN = 15;
@@ -153,7 +154,7 @@ async function fbApi() {
     async myDoctor() { const u = need(); const d = await get("doctors", u); if (!d) return null; const priv = (await get("doctorPrivate", u)) || {}; return { ...d, priv }; },
     async applyDoctor(pub, priv, files) {
       const u = need(); const was = await get("doctors", u);
-      await F.setDoc(D("doctors", u), { ...pub, status: was ? was.status : "pending", demo: false, createdAt: was ? was.createdAt : F.serverTimestamp() }, { merge: true });
+      await F.setDoc(D("doctors", u), { ...pub, ...(was ? (was.status === "rejected" ? { status: "pending" } : {}) : { status: "pending", demo: false, createdAt: F.serverTimestamp() }) }, { merge: true });
       await F.setDoc(D("doctorPrivate", u), priv, { merge: true });
       if (!was) await F.updateDoc(D("users", u), { role: "doctor" }).catch(() => {});
       let i = Date.now(); for (const f of files || []) await F.setDoc(D("doctorDocs", u, "files", String(i++)), { kind: f.kind, name: String(f.name || "").slice(0, 80), d: f.d, at: now() });
@@ -171,21 +172,21 @@ async function fbApi() {
       await F.runTransaction(db, async (tr) => {
         const s = await tr.get(sRef);
         if (s.exists()) { const x = s.data(); if (!(x.hold && !x.paid && x.exp < now())) throw new Error("slot-taken"); }
-        tr.set(sRef, { doctorId, start, hold: true, paid: false, exp, apptId: aRef.id, uid: u });
+        tr.set(sRef, { doctorId, start, hold: true, paid: false, exp, apptId: aRef.id });
         tr.set(aRef, { patientUid: u, patientAlias: (prof && (prof.display || prof.name)) || "", doctorId, doctorName: d.name, type, start, dur, price, commission: Number(st.commission ?? COMMISSION), status: "awaiting_payment", paid: false, expiresAt: exp, note: String(note || "").slice(0, 300), createdAt: now() });
       });
       return aRef.id;
     },
     async pay(apptId, method, phone) { return callPay("/charge", { apptId, method, phone }); },
     async payStatus(apptId) { return callPay("/status", { apptId }); },
-    async getAppt(id) { return get("appointments", id); },
-    async myAppts() { const u = need(); return (await list(F.query(C("appointments"), F.where("patientUid", "==", u)))).sort((a, b) => b.start - a.start); },
+    async getAppt(id) { const a = await get("appointments", id); return a && a.status === "awaiting_payment" && a.expiresAt < now() ? { ...a, status: "cancelled", cancelReason: "expired" } : a; },
+    async myAppts() { const u = need(); return (await list(F.query(C("appointments"), F.where("patientUid", "==", u)))).map((a) => a.status === "awaiting_payment" && a.expiresAt < now() ? { ...a, status: "cancelled", cancelReason: "expired" } : a).sort((a, b) => b.start - a.start); },
     async doctorAppts() { const u = need(); return (await list(F.query(C("appointments"), F.where("doctorId", "==", u)))).filter((a) => a.status !== "awaiting_payment").sort((a, b) => a.start - b.start); },
     async adminAppts() { return (await list(C("appointments"))).sort((a, b) => b.createdAt - a.createdAt); },
-    async setApptStatus(id, st, extra) { await F.updateDoc(D("appointments", id), { status: st, ...(extra || {}) }); },
+    async setApptStatus(id, st, extra) { const a = await get("appointments", id); await F.updateDoc(D("appointments", id), { status: st, ...(extra || {}) }); if (st === "cancelled" && a) { try { await F.deleteDoc(D("slots", a.doctorId + "_" + a.start)); } catch (e) {} } },
     async reschedule(id, start) {
       const a = await get("appointments", id); const nRef = D("slots", a.doctorId + "_" + start), oRef = D("slots", a.doctorId + "_" + a.start);
-      await F.runTransaction(db, async (tr) => { const s = await tr.get(nRef); if (s.exists()) { const x = s.data(); if (!(x.hold && !x.paid && x.exp < now())) throw new Error("slot-taken"); } tr.set(nRef, { doctorId: a.doctorId, start, hold: false, paid: true, exp: 0, apptId: id, uid: a.patientUid }); tr.delete(oRef); tr.update(D("appointments", id), { start, rescheduled: (a.rescheduled || 0) + 1 }); });
+      await F.runTransaction(db, async (tr) => { const s = await tr.get(nRef); if (s.exists()) { const x = s.data(); if (!(x.hold && !x.paid && x.exp < now())) throw new Error("slot-taken"); } tr.set(nRef, { doctorId: a.doctorId, start, hold: false, paid: true, exp: 0, apptId: id }); tr.delete(oRef); tr.update(D("appointments", id), { start, rescheduled: (a.rescheduled || 0) + 1 }); });
     },
     async setFollowup(id, text) { await F.updateDoc(D("appointments", id), { followup: text }); },
     async getClinical(id) { return (await get("clinical", id)) || { notes: "" }; },

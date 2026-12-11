@@ -113,7 +113,7 @@ function footer() {
       <div><h4>${t("nav_specialties")}</h4><ul>${SPECS.slice(0, 6).map((s) => `<li><a href="#/s/${s.id}">${esc(tx(s.name))}</a></li>`).join("")}</ul></div>
       <div><h4>${lang() === "so" ? "Sharciga" : "Legal"}</h4><ul><li><a href="#/privacy">${t("privacy")}</a></li><li><a href="#/terms">${t("terms")}</a></li><li><a href="#/disclaimer">${t("disclaimer")}</a></li><li><a href="#/join">${t("i_am_doctor")}</a></li></ul></div>
     </div>
-    <p style="margin-top:28px;font-size:12.5px">© ${new Date().getFullYear()} ASTURE · asture.com · ${t("footer_rights")}</p>
+    <p style="margin-top:28px;font-size:12.5px">© ${new Date().getFullYear()} ASTURE · asture.com · ${t("footer_rights")} · ${DEMO ? `<a href="?demo=0">${lang() === "so" ? "Ka bax tusaalaha" : "Exit demo"}</a>` : `<a href="?demo=1">${lang() === "so" ? "Eeg tusaalaha (demo)" : "View demo"}</a>`}</p>
   </div></footer>`;
 }
 
@@ -245,7 +245,7 @@ async function vPay(id) {
     <p class="lead" style="margin:0 auto">${esc(a.doctorName)} · ${typeName(a.type)}<br><b>${when(a.start)}</b></p>${a.payRef ? `<p style="color:var(--mut);font-size:13px">${lang() === "so" ? "Tixraaca lacagta" : "Payment ref"}: ${esc(a.payRef)}</p>` : ""}
     <div style="display:flex;gap:10px;justify-content:center;margin-top:16px;flex-wrap:wrap"><a class="btn" href="#/appt/${esc(a.id)}">${I("lock", 18)} ${lang() === "so" ? "Fur qolka la-tashiga" : "Open consultation room"}</a><a class="btn sec" href="#/account">${t("nav_dashboard")}</a></div></div></div>`;
   if (a.status === "cancelled") return `<div class="wrap page" style="max-width:640px"><div class="errbox">${lang() === "so" ? "Waqtiga lacag-bixintu wuu dhammaaday, ballantana waa la sii daayay. Fadlan mar kale ballanso." : "The payment window expired and the slot was released. Please book again."}</div><a class="btn" style="margin-top:12px" href="#/book/${esc(a.doctorId)}">${t("book_title")}</a></div>`;
-  const left = Math.max(0, a.expiresAt - Date.now()), m = S.pm || "evc";
+  const left = Math.max(0, a.expiresAt - Date.now()), m = S.pm || "evc", fail = new URLSearchParams(location.hash.split("?")[1] || "").get("fail");
   return `<div class="wrap page" style="max-width:720px"><h1>${t("pay_title")}</h1>
     <div class="card"><div class="row"><div><b style="color:var(--navy)">${esc(a.doctorName)}</b><div class="meta">${typeName(a.type)} · ${when(a.start)}</div></div><span class="price">${money(a.price)}</span></div>
       <div class="warn" style="margin-top:12px">${I("clock", 14)} ${lang() === "so" ? "Waqtiga laguu hayo" : "Slot held for"}: <b id="holdc">${Math.floor(left / 6e4)}:${String(Math.floor(left / 1e3) % 60).padStart(2, "0")}</b></div></div>
@@ -255,7 +255,7 @@ async function vPay(id) {
       ${!PAY_SERVER && !DEMO ? `<div class="warn" style="margin-top:12px">${t("pay_setup")}</div>` : ""}
       <button class="btn w" style="margin-top:14px" data-act="paygo" data-id="${esc(a.id)}" ${!PAY_SERVER && !DEMO ? "disabled" : ""}>${I("lock", 18)} ${t("pay_now")} · ${money(a.price)}</button>
       ${DEMO ? `<p class="warn" style="margin-top:12px">${lang() === "so" ? "Nooca TUSAALAHA: lacag dhab ah lama jarayo. Badhanka wuxuu ballanta u calaamadinayaa \"la bixiyay (demo)\"." : "DEMO mode: no real money is charged. The button marks the booking \"paid (demo)\"."}</p>` : ""}
-      <div id="paymsg"></div></div></div>`;
+      <div id="paymsg">${fail ? `<div class="errbox" style="margin-top:12px">${lang() === "so" ? "Lacag-bixinta kaarka lama dhammaystirin." : "Card payment was not completed."}</div>` : ""}</div></div></div>`;
 }
 
 function needLogin() { return `<div class="wrap page" style="max-width:520px"><div class="card" style="text-align:center;padding:30px">${I("lock", 34)}<h2>${lang() === "so" ? "Fadlan gal akoonkaaga" : "Please log in"}</h2><a class="btn" href="#/login?next=${encodeURIComponent(location.hash.slice(2))}">${t("nav_login")}</a></div></div>`; }
@@ -294,6 +294,7 @@ function vRegister(q, doctor) {
 // ---------- codsiga dhakhtarka ----------
 async function vJoin() {
   if (!ME) return vRegister(new URLSearchParams(), true);
+  if (!ME.verified && !DEMO) return `<div class="wrap page" style="max-width:560px"><div class="card" style="padding:24px"><h1 style="font-size:24px">${t("doc_join_title")}</h1><div class="warn">${t("verify_email")}</div><div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><button class="btn sec" data-act="resend">${t("resend")}</button><button class="btn" data-act="reloaduser">${lang() === "so" ? "Waan xaqiijiyay" : "I've verified"}</button></div></div></div>`;
   const my = await api.myDoctor().catch(() => null), d = my || {}, pv = (my && my.priv) || {};
   const j = S.join = S.join || { files: [], photo: d.photo || "" };
   if (my && !S.joinEdit) return `<div class="wrap page" style="max-width:640px"><div class="card" style="padding:24px"><h1 style="font-size:26px">${t("doc_join_title")}</h1>
@@ -631,6 +632,7 @@ document.addEventListener("click", async (e) => {
       S.bk.note = ($("bnote") || {}).value || "";
       if (!ME) { toast(lang() === "so" ? "Fadlan gal ama samee akoon" : "Please log in or sign up"); return go("/login?next=" + encodeURIComponent("book/" + S.bk.doc)); }
       if (ME.role === "doctor" && ME.uid === S.bk.doc) return toast("✗");
+      if (!ME.verified && !DEMO) { await api.reloadUser(); if (!api.user().verified) { toast(t("verify_email")); return; } }
       busy(a, true);
       try { const d = await api.getDoctor(S.bk.doc); const id = await api.hold({ doctorId: S.bk.doc, type: S.bk.type, start: S.bk.slot, dur: S.bk.type === "extended" ? 45 : 20, note: S.bk.note }); S.bk = {}; go("/pay/" + id); }
       catch (er) { busy(a, false); toast(errMsg(er)); S.bk.slot = null; rerender(); }
@@ -646,7 +648,7 @@ document.addEventListener("click", async (e) => {
       if (r && r.setup) { busy(a, false); box.innerHTML = `<div class="warn" style="margin-top:12px">${t("pay_setup")}</div>`; return; }
       if (r && r.ok === false && r.msg) { busy(a, false); box.innerHTML = `<div class="errbox" style="margin-top:12px">${esc(r.msg)}</div>`; return; }
       box.innerHTML = `<div class="note" style="margin-top:12px"><span class="sp"></span> ${t("paying")}</div>`;
-      for (let i = 0; i < 60; i++) { await new Promise((z) => setTimeout(z, 3000)); const ap = await api.getAppt(id); if (ap && ap.paid) return render(); }
+      for (let i = 0; i < 60; i++) { await new Promise((z) => setTimeout(z, 3000)); if (i % 2 && api.payStatus) { const st = await api.payStatus(id).catch(() => ({})); if (st && st.paid) return render(); if (st && st.ok === false && st.msg) { busy(a, false); box.innerHTML = `<div class="errbox" style="margin-top:12px">${esc(st.msg)}</div>`; return; } } const ap = await api.getAppt(id); if (ap && ap.paid) return render(); }
       busy(a, false); box.innerHTML = `<div class="warn" style="margin-top:12px">${lang() === "so" ? "Weli lama xaqiijin. Haddii lacag lagaa jaray, ballantu si toos ah ayay u xaqiijisanaysaa." : "Not confirmed yet. If you were charged, the booking will confirm automatically."}</div>`;
     }
     else if (act === "joincall") { S.inCall = a.dataset.id; render(); }
