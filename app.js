@@ -124,7 +124,7 @@ const sampleNote = () => `<div class="warn" style="margin-bottom:14px">${lang() 
 // ---------- kaarka dhakhtarka ----------
 function docCard(d) {
   return `<article class="card dc">
-    <div class="top">${avatar(d)}<div style="min-width:0"><b>${esc(d.name)} ${d.status === "verified" ? `<span class="vb">${I("check", 12)} ${t("verified")}</span>` : ""} ${d.demo ? `<span class="demo" title="${esc(t("demo_note"))}">${t("demo_badge")}</span>` : ""}</b>
+    <div class="top">${avatar(d)}<div style="min-width:0"><b>${esc(d.name)} ${d.status === "verified" && !d.demo ? `<span class="vb">${I("check", 12)} ${t("verified")}</span>` : ""} ${d.demo ? `<span class="demo" title="${esc(t("demo_note"))}">${t("demo_badge")}</span>` : ""}</b>
       <div class="meta"><span>${esc(tx(d.degree) || "")}</span>${d.years ? `<span>· ${esc(d.years)} ${t("years_exp")}</span>` : ""}</div></div></div>
     <div class="tags">${(d.specs || []).slice(0, 3).map((s) => `<span class="tag">${esc(specName(s))}</span>`).join("")}</div>
     <div class="meta"><span>${I("globe", 14)} ${esc((d.langs || []).join(", "))}</span><span>${I("pin", 14)} ${esc(d.country || "")}</span></div>
@@ -199,7 +199,7 @@ async function vDoctor(id) {
   return `<div class="wrap page"><div class="crumb"><a href="#/doctors">${t("nav_find")}</a> › ${esc(d.name)}</div>
   <div class="two"><div>
     <div class="card" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">${avatar(d, "lg")}<div style="flex:1;min-width:220px">
-      <h1 style="font-size:26px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(d.name)} <span class="vb">${I("check", 12)} ${t("verified")}</span> ${d.demo ? `<span class="demo">${t("demo_badge")}</span>` : ""}</h1>
+      <h1 style="font-size:26px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(d.name)} ${d.demo ? "" : `<span class="vb">${I("check", 12)} ${t("verified")}</span>`} ${d.demo ? `<span class="demo">${t("demo_badge")}</span>` : ""}</h1>
       <div class="meta"><span>${esc(tx(d.degree) || "")}</span>${d.years ? `<span>· ${esc(d.years)} ${t("years_exp")}</span>` : ""}<span>${I("pin", 14)} ${esc(d.country || "")}</span><span>${I("globe", 14)} ${esc((d.langs || []).join(", "))}</span></div>
       ${d.demo ? `<div class="warn" style="margin-top:10px">${t("demo_note")}</div>` : ""}</div></div>
     <div class="card" style="margin-top:14px"><h3 style="margin-top:0;color:var(--navy)">${t("about")}</h3><p style="margin:0;color:#3a4d5d;white-space:pre-wrap">${esc(tx(d.bio))}</p></div>
