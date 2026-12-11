@@ -132,7 +132,7 @@ async function fbApi() {
     authSubs.forEach((f) => f(user()));
   });
   const need = () => { if (!auth.currentUser) throw new Error("auth"); return auth.currentUser.uid; };
-  const callPay = async (path, body) => { if (!PAY_SERVER) return { ok: false, setup: true }; const t = await auth.currentUser.getIdToken(); const r = await fetch(PAY_SERVER + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, idToken: t }) }); return r.json().catch(() => ({ ok: false })); };
+  const callPay = async (path, body) => { if (!PAY_SERVER) return { ok: false, setup: true }; const t = await auth.currentUser.getIdToken(); try { const r = await fetch(PAY_SERVER + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, idToken: t }) }); return await r.json(); } catch (e) { return { ok: false, setup: true }; } };
   return {
     demo: false,
     onChange: () => () => {},
