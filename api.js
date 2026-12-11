@@ -13,7 +13,7 @@ const rid = () => Math.random().toString(36).slice(2, 10) + now().toString(36);
 
 // ============ DEMO (localStorage) ============
 function demoApi() {
-  const K = "asture_demo_v2";
+  const K = "asture_demo_v3";
   const load = () => { try { return JSON.parse(localStorage.getItem(K)) || null; } catch (e) { return null; } };
   let db = load();
   const save = () => { try { localStorage.setItem(K, JSON.stringify(db)); } catch (e) {} emit(); };

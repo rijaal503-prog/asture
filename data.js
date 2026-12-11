@@ -76,7 +76,7 @@ export const ARTICLES_SEED = [];
 // 10 astaan TUSAALE ah (DEMO): ma aha dhakhaatiir dhab ah, shahaado dhabna ma laha.
 // Website-ka dhabta ah waxay ka muuqdaan oo keliya inta aan dhakhaatiir xaqiijisan jirin, mana la ballansan karo.
 const H = (tz, s = "09:00", e = "21:00", d = [0, 1, 2, 3, 4, 6]) => ({ tz, days: d, start: s, end: e, slot: 30 });
-const DD = (id, name, gender, specs, langs, country, years, prices, types, hours, bio) => ({ id, name, gender, specs, langs, country, years, prices, types, hours, status: "verified", demo: true,
+const DD = (id, name, gender, specs, langs, country, years, prices, types, hours, bio) => ({ id, name, gender, specs, langs, country, years, prices, types, hours, status: "verified", demo: true, photo: `av-${id}.svg`,
   degree: { so: "Astaan tusaale ah", en: "Demonstration profile" }, university: "—", bio });
 export const DEMO_DOCTORS = [
   DD("demo_01", "Dr. Hodan Cabdi", "female", ["women", "gyn", "repro"], ["Soomaali", "English"], "Somalia", 11, { text: 5, audio: 7, video: 10, extended: 15, couples: 20 }, ["text", "audio", "video", "extended"], H("Africa/Mogadishu"), { so: "Tusaale: dhakhtarad ku takhasustay caafimaadka dumarka iyo caadada.", en: "Demo: women's and menstrual health." }),
