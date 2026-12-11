@@ -1,6 +1,6 @@
 // ASTURE · app-ka (router + bogagga). Qoraalka oo dhan wuxuu ka yimaadaa i18n.js
 import { t, tx, lang, setLang } from "./i18n.js";
-import { SPECS, SPEC, PRICES, TYPES, TYPE_IC, COUNTRIES, LANGS, PAY_METHODS, FAQ } from "./data.js";
+import { SPECS, SPEC, PRICES, TYPES, TYPE_IC, COUNTRIES, LANGS, PAY_METHODS, FAQ, DEMO_DOCTORS } from "./data.js";
 import { makeApi, DEMO, HOLD_MIN, PAY_SERVER } from "./api.js";
 
 let api = null, ME = null;
@@ -117,11 +117,15 @@ function footer() {
   </div></footer>`;
 }
 
+// Website-ka dhabta ah: haddii aan weli dhakhaatiir xaqiijisan jirin, astaamaha TUSAALAHA ayaa la muujiyaa (lama ballansan karo)
+async function publicDoctors() { const real = await api.listDoctors().catch(() => []); if (real.length || DEMO) return { list: real, sample: false }; return { list: DEMO_DOCTORS, sample: true }; }
+const sampleNote = () => `<div class="warn" style="margin-bottom:14px">${lang() === "so" ? "Kuwani waa astaamo TUSAALE ah si aad u aragto sida ASTURE u shaqayn doono. Ma aha dhakhaatiir dhab ah, lamana ballansan karo. Dhakhaatiirta xaqiijisan dhowaan ayay ku soo biiri doonaan." : "These are DEMO profiles showing how ASTURE will work. They are not real doctors and cannot be booked. Verified doctors are joining soon."} <a href="?demo=1#/doctors">${lang() === "so" ? "Tijaabi nooca tusaalaha →" : "Try the demo →"}</a></div>`;
+
 // ---------- kaarka dhakhtarka ----------
 function docCard(d) {
   return `<article class="card dc">
     <div class="top">${avatar(d)}<div style="min-width:0"><b>${esc(d.name)} ${d.status === "verified" ? `<span class="vb">${I("check", 12)} ${t("verified")}</span>` : ""} ${d.demo ? `<span class="demo" title="${esc(t("demo_note"))}">${t("demo_badge")}</span>` : ""}</b>
-      <div class="meta"><span>${esc(d.degree || "")}</span>${d.years ? `<span>· ${esc(d.years)} ${t("years_exp")}</span>` : ""}</div></div></div>
+      <div class="meta"><span>${esc(tx(d.degree) || "")}</span>${d.years ? `<span>· ${esc(d.years)} ${t("years_exp")}</span>` : ""}</div></div></div>
     <div class="tags">${(d.specs || []).slice(0, 3).map((s) => `<span class="tag">${esc(specName(s))}</span>`).join("")}</div>
     <div class="meta"><span>${I("globe", 14)} ${esc((d.langs || []).join(", "))}</span><span>${I("pin", 14)} ${esc(d.country || "")}</span></div>
     <div class="meta">${(d.types || []).map((k) => `<span>${I(TYPE_IC[k], 14)} ${typeName(k)}</span>`).join("")}</div>
@@ -131,7 +135,7 @@ function docCard(d) {
 
 // ---------- BOGAGGA ----------
 async function vHome() {
-  const docs = (await api.listDoctors()).slice(0, 6), st = await api.settings(), PR = st.prices || PRICES;
+  const pd = await publicDoctors(), docs = pd.list.slice(0, 6), st = await api.settings(), PR = st.prices || PRICES;
   return `<section class="hero"><div class="wrap">
     <div><h1>${t("hero_title")}</h1><p>${t("hero_desc")}</p>
       <div class="ctas"><a class="btn" href="#/doctors">${I("search", 18)} ${t("hero_cta")}</a><a class="btn sec" href="#/how">${t("hero_cta2")}</a></div>
@@ -146,7 +150,7 @@ async function vHome() {
     <div class="grid g5">${SPECS.map((s) => `<a class="card spec" href="#/s/${s.id}" style="--c:${s.c}"><span class="ic">${I(s.ic)}</span><b>${esc(tx(s.name))}</b><small>${esc(tx(s.desc))}</small></a>`).join("")}</div></div></section>
   <section class="s" style="padding-top:10px"><div class="wrap"><div class="sh"><h2>${t("how_title")}</h2></div>${howGrid()}</div></section>
   <section class="s" style="padding-top:10px"><div class="wrap"><div class="sh"><div><h2>${t("featured")}</h2></div><a href="#/doctors">${t("view_all")}</a></div>
-    ${docs.length ? `<div class="grid g3">${docs.map(docCard).join("")}</div>` : empty("user", lang() === "so" ? "Dhakhaatiirta la xaqiijiyay dhowaan ayay ku soo biiri doonaan." : "Verified doctors are joining soon.")}</div></section>
+    ${pd.sample ? sampleNote() : ""}${docs.length ? `<div class="grid g3">${docs.map(docCard).join("")}</div>` : empty("user", lang() === "so" ? "Dhakhaatiirta la xaqiijiyay dhowaan ayay ku soo biiri doonaan." : "Verified doctors are joining soon.")}</div></section>
   <section class="s" style="padding-top:10px"><div class="wrap">${privacyBand()}</div></section>
   <section class="s" style="padding-top:10px"><div class="wrap"><div class="sh"><div><h2>${t("pricing_title")}</h2><p>${t("pricing_sub")}</p></div><a href="#/pricing">${t("view_all")}</a></div>${priceGrid(PR)}</div></section>
   <section class="s" style="padding-top:10px"><div class="wrap"><div class="sh"><div><h2>${t("learn_title")}</h2><p>${t("learn_sub")}</p></div><a href="#/learn">${t("view_all")}</a></div>${await articleGrid(3)}</div></section>
@@ -174,7 +178,7 @@ async function articleGrid(n) {
 
 async function vDoctors(q) {
   const f = S.f = { spec: q.get("spec") || "", gender: q.get("gender") || "", type: q.get("type") || "", lng: q.get("lng") || "", country: q.get("country") || "", max: q.get("max") || "" };
-  let ds = await api.listDoctors();
+  const pd = await publicDoctors(); let ds = pd.list;
   ds = ds.filter((d) => (!f.spec || (d.specs || []).includes(f.spec)) && (!f.gender || d.gender === f.gender) && (!f.type || (d.types || []).includes(f.type)) && (!f.lng || (d.langs || []).includes(f.lng)) && (!f.country || d.country === f.country) && (!f.max || minPrice(d) <= Number(f.max)));
   ds.sort((a, b) => (a.demo ? 1 : 0) - (b.demo ? 1 : 0) || minPrice(a) - minPrice(b));
   return `<div class="wrap page"><div class="crumb"><a href="#/">${t("nav_home")}</a> › ${t("nav_find")}</div><h1>${t("nav_find")}</h1>
@@ -183,31 +187,32 @@ async function vDoctors(q) {
       <select class="in" style="width:auto;min-height:38px" data-fsel="country"><option value="">${t("search_country")}: ${t("any")}</option>${COUNTRIES.map((c) => `<option ${f.country === c ? "selected" : ""}>${c}</option>`).join("")}</select>
       <select class="in" style="width:auto;min-height:38px" data-fsel="max"><option value="">${t("search_price")}: ${t("any")}</option>${[5, 7, 10, 15, 20].map((p) => `<option value="${p}" ${String(f.max) === String(p) ? "selected" : ""}>≤ $${p}</option>`).join("")}</select></div>
       <small style="color:var(--mut)">${ds.length} ${lang() === "so" ? "dhakhtar" : "doctors"}</small></div>
-    ${ds.length ? `<div class="grid g3">${ds.map(docCard).join("")}</div>` : empty("search", t("no_results"))}</div>`;
+    ${pd.sample ? sampleNote() : ""}${ds.length ? `<div class="grid g3">${ds.map(docCard).join("")}</div>` : empty("search", t("no_results"))}</div>`;
 }
 
 async function vDoctor(id) {
-  const d = await api.getDoctor(id);
+  const sample = !DEMO && /^demo_/.test(id);
+  const d = sample ? DEMO_DOCTORS.find((x) => x.id === id) : await api.getDoctor(id);
   if (!d || d.status !== "verified") return `<div class="wrap page">${empty("user", lang() === "so" ? "Dhakhtarkan lama helin ama weli lama xaqiijin." : "Doctor not found or not yet verified.")}</div>`;
-  const slots = genSlots(d, 7), taken = new Set(await api.takenSlots(d.id, Date.now(), Date.now() + 8 * 864e5).catch(() => []));
+  const slots = genSlots(d, 7), taken = new Set(sample ? [] : await api.takenSlots(d.id, Date.now(), Date.now() + 8 * 864e5).catch(() => []));
   const nxt = slots.find((s) => !taken.has(s));
   return `<div class="wrap page"><div class="crumb"><a href="#/doctors">${t("nav_find")}</a> › ${esc(d.name)}</div>
   <div class="two"><div>
     <div class="card" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">${avatar(d, "lg")}<div style="flex:1;min-width:220px">
       <h1 style="font-size:26px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${esc(d.name)} <span class="vb">${I("check", 12)} ${t("verified")}</span> ${d.demo ? `<span class="demo">${t("demo_badge")}</span>` : ""}</h1>
-      <div class="meta"><span>${esc(d.degree || "")}</span>${d.years ? `<span>· ${esc(d.years)} ${t("years_exp")}</span>` : ""}<span>${I("pin", 14)} ${esc(d.country || "")}</span><span>${I("globe", 14)} ${esc((d.langs || []).join(", "))}</span></div>
+      <div class="meta"><span>${esc(tx(d.degree) || "")}</span>${d.years ? `<span>· ${esc(d.years)} ${t("years_exp")}</span>` : ""}<span>${I("pin", 14)} ${esc(d.country || "")}</span><span>${I("globe", 14)} ${esc((d.langs || []).join(", "))}</span></div>
       ${d.demo ? `<div class="warn" style="margin-top:10px">${t("demo_note")}</div>` : ""}</div></div>
     <div class="card" style="margin-top:14px"><h3 style="margin-top:0;color:var(--navy)">${t("about")}</h3><p style="margin:0;color:#3a4d5d;white-space:pre-wrap">${esc(tx(d.bio))}</p></div>
     <div class="grid g2" style="margin-top:14px">
-      <div class="card"><h3 style="margin-top:0;color:var(--navy)">${t("education")}</h3><p style="margin:0">${esc(d.degree || "")}<br><small style="color:var(--mut)">${esc(d.university || "")}${d.gradYear ? ` · ${esc(d.gradYear)}` : ""}</small></p>
-        <p style="margin:10px 0 0" class="okbox">${I("shield", 14)} ${lang() === "so" ? "Shahaadada iyo shatiga waxaa hubiyay sarkaal xaqiijin ASTURE." : "Degree and license reviewed by an ASTURE verification officer."}</p></div>
+      <div class="card"><h3 style="margin-top:0;color:var(--navy)">${t("education")}</h3><p style="margin:0">${esc(tx(d.degree) || "")}<br><small style="color:var(--mut)">${esc(d.university || "")}${d.gradYear ? ` · ${esc(d.gradYear)}` : ""}</small></p>
+        ${d.demo ? "" : `<p style="margin:10px 0 0" class="okbox">${I("shield", 14)} ${lang() === "so" ? "Shahaadada iyo shatiga waxaa hubiyay sarkaal xaqiijin ASTURE." : "Degree and license reviewed by an ASTURE verification officer."}</p>`}</div>
       <div class="card"><h3 style="margin-top:0;color:var(--navy)">${t("expertise")}</h3><div class="tags">${(d.specs || []).map((s) => `<a class="tag" href="#/s/${s}">${esc(specName(s))}</a>`).join("")}</div></div></div>
     <div class="card" style="margin-top:14px"><h3 style="margin-top:0;color:var(--navy)">${t("methods")} & ${t("nav_pricing").toLowerCase()}</h3>
       <div class="grid g3">${(d.types || []).map((k) => `<div style="border:1px solid var(--line);border-radius:14px;padding:12px"><span class="ic" style="width:38px;height:38px">${I(TYPE_IC[k], 20)}</span><b style="display:block;margin-top:6px;color:var(--navy)">${typeName(k)}</b><span class="price">${money((d.prices || {})[k] ?? PRICES[k])}</span></div>`).join("")}</div></div>
   </div>
   <aside class="card sticky"><h3 style="margin-top:0;color:var(--navy)">${t("book_title")}</h3>
     <p style="margin:0 0 10px;color:var(--mut)">${t("next_available")}: <b style="color:var(--navy)">${nxt ? when(nxt) : "—"}</b></p>
-    <a class="btn w" href="#/book/${esc(d.id)}">${I("cal", 18)} ${t("nav_book")}</a>
+    ${sample ? `<button class="btn w" disabled>${I("lock", 18)} ${lang() === "so" ? "Tusaale: lama ballansan karo" : "Demo: cannot be booked"}</button><a class="btn sec w" style="margin-top:8px" href="?demo=1#/doctor/${esc(d.id)}">${lang() === "so" ? "Ku tijaabi nooca tusaalaha" : "Try in demo mode"}</a>` : `<a class="btn w" href="#/book/${esc(d.id)}">${I("cal", 18)} ${t("nav_book")}</a>`}
     <p class="note" style="margin-top:12px">${I("lock", 14)} ${lang() === "so" ? "Dhakhtarku wuxuu arkaa magaca aad doorato oo keliya. Wicitaanka looma duubo." : "The doctor only sees your chosen display name. Calls are never recorded."}</p>
   </aside></div></div>`;
 }
@@ -311,7 +316,7 @@ async function vJoin() {
       <label class="f">${lang() === "so" ? "Jinsiga" : "Gender"} *<select class="in" name="gender" required><option value=""></option><option value="female" ${d.gender === "female" ? "selected" : ""}>${t("female")}</option><option value="male" ${d.gender === "male" ? "selected" : ""}>${t("male")}</option></select></label></div>
     <h3 style="margin:6px 0 0">${lang() === "so" ? "2. Takhasuska & waxbarashada" : "2. Specialty & education"}</h3>
     <div><span class="f">${t("search_spec")} *</span><div class="tags" style="margin-top:6px">${SPECS.map((s) => `<label class="pill"><input type="checkbox" name="specs" value="${s.id}" ${ck(d.specs, s.id)} style="accent-color:var(--p)"> ${esc(tx(s.name))}</label>`).join("")}</div></div>
-    <div class="grid g3"><label class="f">${lang() === "so" ? "Shahaadada caafimaad" : "Medical degree"} *<input class="in" name="degree" required value="${esc(d.degree || "")}" placeholder="MBBS, MD…"></label>
+    <div class="grid g3"><label class="f">${lang() === "so" ? "Shahaadada caafimaad" : "Medical degree"} *<input class="in" name="degree" required value="${esc(tx(d.degree) || "")}" placeholder="MBBS, MD…"></label>
       <label class="f">${lang() === "so" ? "Jaamacadda" : "University"} *<input class="in" name="university" required value="${esc(d.university || "")}"></label>
       <label class="f">${lang() === "so" ? "Sannadka qalinjabinta" : "Graduation year"} *<input class="in" name="gradYear" type="number" min="1960" max="${new Date().getFullYear()}" required value="${esc(d.gradYear || "")}"></label></div>
     <div class="grid g3"><label class="f">${lang() === "so" ? "Lambarka shatiga" : "License number"} *<input class="in" name="license" required value="${esc(pv.license || "")}"><small style="color:var(--mut);font-weight:500">${lang() === "so" ? "Dadweynaha looma muujiyo" : "Never shown publicly"}</small></label>
@@ -454,7 +459,7 @@ async function adminTab(tab) {
     if (!can("verifier")) return `<div class="errbox">${lang() === "so" ? "Oggolaansho ma lihid." : "Not permitted."}</div>`;
     const ds = (await api.adminDoctors()).filter((d) => tab === "doctors" || ["pending", "review"].includes(d.status));
     const open = S.dv && ds.find((d) => d.id === S.dv); const docs = open ? await api.doctorDocs(open.id).catch(() => []) : [];
-    return `<h1>${tab === "verify" ? t("verification") : t("doctors")}</h1>${ds.length ? ds.map((d) => `<div class="card" style="margin-top:10px"><div class="row" style="flex-wrap:wrap"><div style="display:flex;gap:10px;align-items:center">${avatar(d)}<div><b style="color:var(--navy)">${esc(d.name)} ${d.demo ? `<span class="demo">${t("demo_badge")}</span>` : ""}</b><div class="meta">${esc(d.degree || "")} · ${esc(d.university || "")} ${esc(d.gradYear || "")} · ${esc(d.country || "")}</div></div></div>${badge(d.status)}</div>
+    return `<h1>${tab === "verify" ? t("verification") : t("doctors")}</h1>${ds.length ? ds.map((d) => `<div class="card" style="margin-top:10px"><div class="row" style="flex-wrap:wrap"><div style="display:flex;gap:10px;align-items:center">${avatar(d)}<div><b style="color:var(--navy)">${esc(d.name)} ${d.demo ? `<span class="demo">${t("demo_badge")}</span>` : ""}</b><div class="meta">${esc(tx(d.degree) || "")} · ${esc(d.university || "")} ${esc(d.gradYear || "")} · ${esc(d.country || "")}</div></div></div>${badge(d.status)}</div>
       ${S.dv === d.id ? `<div style="margin-top:12px;display:grid;gap:10px"><div class="grid g3"><div><small style="color:var(--mut)">${lang() === "so" ? "Shatiga" : "License"}</small><div><b>${esc(d.priv.license || "—")}</b></div></div><div><small style="color:var(--mut)">${lang() === "so" ? "Hay'adda" : "Authority"}</small><div><b>${esc(d.priv.authority || "—")}</b></div></div><div><small style="color:var(--mut)">${lang() === "so" ? "Taleefan / email" : "Phone / email"}</small><div>${esc(d.priv.phone || "—")} · ${esc(d.email || "")}</div></div></div>
         <div><small style="color:var(--mut)">${t("expertise")}</small><div class="tags">${(d.specs || []).map((s) => `<span class="tag">${esc(specName(s))}</span>`).join("")}</div></div>
         <div><small style="color:var(--mut)">${lang() === "so" ? "Dukumentiyada" : "Documents"} (${docs.length})</small><div class="files">${docs.map((f, i) => `<span>${I("doc", 14)} ${esc(f.kind)} · <a href="#" data-act="docview" data-i="${i}">${esc(f.name || "file")}</a></span>`).join("") || "—"}</div></div>

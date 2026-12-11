@@ -1,5 +1,5 @@
 // ASTURE · xogta (Firebase marka la xiro, haddii kale DEMO oo ku jira browser-ka oo keliya)
-import { PRICES, COMMISSION } from "./data.js";
+import { PRICES, COMMISSION, DEMO_DOCTORS } from "./data.js";
 
 // Firebase config: waa la buuxinayaa marka mashruuca la abuuro (furayaashan waa kuwo dadweyne, sirta ma aha)
 const WANT_DEMO = (() => { try { const q = new URLSearchParams(location.search); if (q.has("demo")) localStorage.setItem("asture_demo", q.get("demo") === "0" ? "0" : "1"); return localStorage.getItem("asture_demo") === "1"; } catch (e) { return false; } })();
@@ -13,7 +13,7 @@ const rid = () => Math.random().toString(36).slice(2, 10) + now().toString(36);
 
 // ============ DEMO (localStorage) ============
 function demoApi() {
-  const K = "asture_demo_v1";
+  const K = "asture_demo_v2";
   const load = () => { try { return JSON.parse(localStorage.getItem(K)) || null; } catch (e) { return null; } };
   let db = load();
   const save = () => { try { localStorage.setItem(K, JSON.stringify(db)); } catch (e) {} emit(); };
@@ -30,8 +30,7 @@ function demoApi() {
       admins: { u_adm: { role: "super" } },
       doctors: {
         u_doc: d("u_doc", { name: "Dr. Tusaale Cali", gender: "male", specs: ["men", "sexual", "andro"], degree: "MBBS", university: "Tusaale University", gradYear: 2014, bio: { so: "Astaan tusaale ah oo muujinaysa sida bogga dhakhtarku u ekaan doono.", en: "A demonstration profile showing how a doctor page will look." } }),
-        d_demo2: d("d_demo2", { name: "Dr. Tusaale Hodan", gender: "female", specs: ["women", "gyn", "fertility", "repro"], degree: "MD, OB/GYN", university: "Tusaale University", gradYear: 2012, years: 11, langs: ["Soomaali", "English", "Arabic"], country: "Kenya", bio: { so: "Astaan tusaale ah. Ma aha dhakhtar dhab ah.", en: "Demonstration profile. Not a real doctor." } }),
-        d_demo3: d("d_demo3", { name: "Tusaale Xasan, MSc Psych", gender: "male", specs: ["psych", "couples"], degree: "MSc Clinical Psychology", university: "Tusaale University", gradYear: 2016, years: 7, types: ["text", "audio", "video", "couples"], country: "UK", bio: { so: "Astaan tusaale ah oo cilmi-nafsi.", en: "Demonstration psychology profile." } }),
+        ...Object.fromEntries(DEMO_DOCTORS.map((x) => [x.id, { ...x, createdAt: now(), verifiedAt: now() }])),
       },
       doctorPrivate: { u_doc: { license: "DEMO-000", authority: "Tusaale", phone: "" } },
       doctorDocs: {}, slots: {}, appts: {}, msgs: {}, clinical: {}, payouts: {}, questions: {}, articles: {}, tickets: {}, privacy: {}, audit: {},
@@ -61,7 +60,7 @@ function demoApi() {
     async listDoctors() { return Object.values(db.doctors).filter((d) => d.status === "verified"); },
     async getDoctor(id) { return db.doctors[id] || null; },
     async myDoctor() { const u = need(); return db.doctors[u] ? { ...db.doctors[u], priv: db.doctorPrivate[u] || {} } : null; },
-    async applyDoctor(pub, priv, files) { const u = need(); db.users[u].role = "doctor"; const was = db.doctors[u]; db.doctors[u] = { ...(was || {}), ...pub, id: u, status: was && was.status === "verified" ? "verified" : "pending", demo: false, createdAt: (was && was.createdAt) || now() }; db.doctorPrivate[u] = { ...(db.doctorPrivate[u] || {}), ...priv }; if (files && files.length) db.doctorDocs[u] = [...(db.doctorDocs[u] || []), ...files.map((f) => ({ ...f, at: now() }))]; save(); },
+    async applyDoctor(pub, priv, files) { const u = need(); db.users[u].role = "doctor"; const was = db.doctors[u]; db.doctors[u] = { ...(was || {}), ...pub, id: u, status: was && was.status === "verified" ? "verified" : "pending", demo: u === "u_doc", createdAt: (was && was.createdAt) || now() }; db.doctorPrivate[u] = { ...(db.doctorPrivate[u] || {}), ...priv }; if (files && files.length) db.doctorDocs[u] = [...(db.doctorDocs[u] || []), ...files.map((f) => ({ ...f, at: now() }))]; save(); },
     async updateDoctor(pub, priv) { const u = need(); Object.assign(db.doctors[u], pub); if (priv) db.doctorPrivate[u] = { ...(db.doctorPrivate[u] || {}), ...priv }; save(); },
     async adminDoctors() { return Object.values(db.doctors).map((d) => ({ ...d, priv: db.doctorPrivate[d.id] || {}, email: (db.users[d.id] || {}).email })); },
     async doctorDocs(id) { return db.doctorDocs[id] || []; },
