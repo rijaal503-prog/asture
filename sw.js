@@ -1,6 +1,6 @@
 // ASTURE service worker: kaliya bogagga dadweynaha (app shell) ayaa la kaydiyaa.
 // Xogta caafimaadka, fariimaha iyo API-yada MARNABA lama kaydiyo.
-const CACHE = "asture-v1";
+const CACHE = "asture-v2";
 const SHELL = ["./", "index.html", "app.js", "api.js", "i18n.js", "data.js", "logo.svg", "icon-192.png", "favicon.png", "manifest.webmanifest"];
 self.addEventListener("install", (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {})); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))); self.clients.claim(); });

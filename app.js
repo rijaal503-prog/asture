@@ -82,6 +82,19 @@ const errMsg = (e) => { const c = String((e && (e.code || e.message)) || e); con
 const shrink = (file, mx = 900, q = .82) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const k = Math.min(1, mx / Math.max(im.width, im.height)), c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL("image/jpeg", q)); }; im.onerror = rej; im.src = r.result; }; r.onerror = rej; r.readAsDataURL(file); });
 const readPdf = (file) => new Promise((res, rej) => { if (file.size > 650e3) return rej(new Error("too-big")); const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
 
+// ---------- Web app: rakibid (install) + bar hoose ----------
+let instEvt = null; const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); instEvt = e; const b = $("instbtn"); if (b) b.classList.remove("hide"); });
+addEventListener("appinstalled", () => { instEvt = null; toast(lang() === "so" ? "✓ ASTURE waa la rakibay" : "✓ ASTURE installed"); render(); });
+const canInstall = () => !isStandalone() && (instEvt || isIOS());
+function installCard() { if (!canInstall()) return ""; return `<div class="inst"><img src="icon-192.png" alt=""><div><b>${lang() === "so" ? "Ku rakib ASTURE taleefankaaga" : "Install ASTURE on your phone"}</b><small>${lang() === "so" ? "Si degdeg ah u fur · qarsoodi · internet yar ku shaqeeya" : "Opens instantly · private · works on low bandwidth"}</small></div><button class="btn sm" data-act="install" id="instbtn">${lang() === "so" ? "Rakib" : "Install"}</button></div>`; }
+function bottomNav(route) {
+  const it = [["", "home", t("nav_home")], ["doctors", "search", lang() === "so" ? "Raadi" : "Find"], ["account?t=appts", "cal", t("appointments")], [ME ? "account" : "login", "user", ME ? (lang() === "so" ? "Akoonka" : "Account") : t("nav_login")]];
+  const on = (h) => (h === "" ? route === "" : route.startsWith(h.split("?")[0]) && (h.includes("?") ? location.hash.includes(h.split("?")[1]) : !location.hash.includes("t=appts")));
+  return `<nav class="bnav" aria-label="App">${it.map(([h, ic, l]) => `<a href="#/${h}" class="${on(h) ? "on" : ""}">${I(ic, 22)}<span>${esc(l)}</span></a>`).join("")}</nav>`;
+}
+
 // ---------- qolka sare iyo hoose ----------
 function header(route) {
   const L = [["", "nav_home"], ["doctors", "nav_find"], ["s/men", "nav_men"], ["s/women", "nav_women"], ["s/sexual", "nav_sexual"], ["about", "nav_about"]];
@@ -102,6 +115,7 @@ function header(route) {
     <hr style="border:0;border-top:1px solid var(--line);margin:8px 0">
     ${ME ? `<a href="#/account">${I("user", 18)} ${t("nav_dashboard")}</a><a href="#" data-act="logout">${I("out", 18)} ${t("nav_logout")}</a>` : `<a href="#/login">${I("user", 18)} ${t("nav_login")}</a><a href="#/register">${I("check", 18)} ${t("register_title")}</a><a href="#/join">${I("shield", 18)} ${t("i_am_doctor")}</a>`}
     <a class="btn" style="margin-top:10px" href="#/doctors">${t("nav_book")}</a>
+    ${canInstall() ? `<button class="btn sec" style="margin-top:8px" data-act="install">📲 ${lang() === "so" ? "Ku rakib app-ka" : "Install the app"}</button>` : ""}
   </div></div>`;
 }
 function footer() {
@@ -145,7 +159,7 @@ async function vHome() {
       <div class="chip" style="bottom:12%;right:-4%">${I("video", 18)}<div>${t("t_video")} · ${t("t_audio")} · ${t("t_text")}</div></div>
       <div class="chip" style="bottom:2%;left:6%">${I("shield", 18)}<div>${t("hero_b1")}</div></div></div>
   </div></section>
-  <div class="wrap">${searchBox()}</div>
+  <div class="wrap">${searchBox()}${installCard() ? `<div style="margin-top:14px">${installCard()}</div>` : ""}</div>
   <section class="s"><div class="wrap"><div class="sh"><div><h2>${t("specs_title")}</h2><p>${t("specs_sub")}</p></div><a href="#/specialties">${t("view_all")}</a></div>
     <div class="grid g5">${SPECS.map((s) => `<a class="card spec" href="#/s/${s.id}" style="--c:${s.c}"><span class="ic">${I(s.ic)}</span><b>${esc(tx(s.name))}</b><small>${esc(tx(s.desc))}</small></a>`).join("")}</div></div></section>
   <section class="s" style="padding-top:10px"><div class="wrap"><div class="sh"><h2>${t("how_title")}</h2></div>${howGrid()}</div></section>
@@ -567,7 +581,7 @@ async function render() {
     }
   } catch (e) { console.error(e); html = `<div class="wrap page"><div class="errbox">${errMsg(e)}</div></div>`; }
   if (!html && seg[0] !== "") return;
-  app.innerHTML = header(path) + `<main id="main">${html}</main>` + footer();
+  app.innerHTML = header(path) + `<main id="main">${html}</main>` + footer() + bottomNav(path);
   document.title = "ASTURE | " + ({ "": "Private Online Healthcare Consultations", doctors: t("nav_find"), learn: t("nav_learn") }[seg[0]] ?? t("brand_slogan"));
   bindForms();
   if (seg[0] === "pay") holdTimer();
@@ -623,7 +637,11 @@ document.addEventListener("click", async (e) => {
   const a = e.target.closest("[data-act]"); if (!a) return; const act = a.dataset.act;
   if (a.tagName === "A" && a.getAttribute("href") === "#") e.preventDefault();
   try {
-    if (act === "menu") { S.menu = !S.menu; $("drawer").classList.toggle("on", S.menu); }
+    if (act === "install") {
+      if (instEvt) { instEvt.prompt(); const r = await instEvt.userChoice.catch(() => ({})); instEvt = null; if (r && r.outcome === "accepted") toast("✓"); render(); }
+      else if (isIOS()) { const so = lang() === "so"; const d = document.createElement("div"); d.className = "drawer on"; d.innerHTML = `<div class="bk"></div><div class="pn" style="left:0;right:0;top:auto;bottom:0;width:auto;border-radius:22px 22px 0 0;padding:22px"><h3 style="margin:0 0 10px">📲 ${so ? "Ku rakib iPhone-ka" : "Install on iPhone"}</h3><p style="margin:0">1. ${so ? "Riix" : "Tap"} <b>Share</b> (□↑) ${so ? "xagga hoose ee Safari" : "at the bottom of Safari"}</p><p>2. ${so ? "Dooro" : "Choose"} <b>Add to Home Screen</b></p><p>3. ${so ? "Riix" : "Tap"} <b>Add</b></p><button class="btn w">OK</button></div>`; d.onclick = (ev) => { if (ev.target.classList.contains("bk") || ev.target.tagName === "BUTTON") d.remove(); }; document.body.appendChild(d); }
+    }
+    else if (act === "menu") { S.menu = !S.menu; $("drawer").classList.toggle("on", S.menu); }
     else if (act === "lang") { setLang(lang() === "so" ? "en" : "so"); render(); }
     else if (act === "logout") { await api.logout(); S.menu = false; go("/"); toast(lang() === "so" ? "Waad ka baxday" : "Logged out"); }
     else if (act === "demologin") { await api.demoLogin(a.dataset.v); go("/account"); }
